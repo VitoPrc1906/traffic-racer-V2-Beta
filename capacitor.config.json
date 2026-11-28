@@ -1,0 +1,6 @@
+{
+  "appId": "com.trafficracer.game",
+  "appName": "Traffic Racer",
+  "webDir": "dist",
+  "bundledWebRuntime": false
+}
