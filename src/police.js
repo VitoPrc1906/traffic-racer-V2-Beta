@@ -65,7 +65,9 @@ function hudRefs() {
   return { radar: q('copRadar'), wanted: q('wanted'), stars: q('wantedStars'), bust: q('bustbar'), escape: q('escapebar'), flash: q('policeFlash'), toast: q('toast') };
 }
 
-export function createPoliceSystem({ scene, loadCarModel, message, onReward, isMuted, spinWheels, onEvent }) {
+export function createPoliceSystem({ scene, loadCarModel, message, onReward, isMuted, spinWheels, onEvent, trafficK = SPEED_K }) {
+  // Straßentempo R = velocity - K * (velocity - v)  ->  gleiches R wie das Verkehrsauto
+  const copVFor = (tv, velocity) => velocity - trafficK * (velocity - tv) / SPEED_K;
   const glowTex = makeGlowTexture();
   const siren = createSiren(isMuted);
   const hud = hudRefs();
@@ -382,7 +384,7 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
         const blocker = traffic.find(t => Math.abs(t.userData.lane - u.lane) < 1.6 && t.position.z < c.position.z && t.position.z > c.position.z - 16);
         if (blocker) {
           const alt = LANES.filter(l => Math.abs(l - u.lane) > 4 && Math.abs(l - u.lane) < 5.5 && !traffic.some(t => Math.abs(t.userData.lane - l) < 1.6 && Math.abs(t.position.z - c.position.z) < 18) && !(Math.abs(l - playerLaneX) < 2.4 && Math.abs(c.position.z - PZ) < 6.5));
-          if (alt.length) u.targetLane = alt[0]; else u.v = Math.min(u.v, Math.max(0, blocker.userData.v));
+          if (alt.length) u.targetLane = alt[0]; else u.v = Math.min(u.v, Math.max(0, copVFor(blocker.userData.v, velocity)));
         }
       }
       spinWheels?.(c, u.v / 3.6 * dt * SPEED_K);
@@ -419,7 +421,7 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
       if (b.strip) b.strip.position.z = b.z + 6;
       // Verkehr staut sich vor der Sperre (bleibt stehen statt hindurchzufahren)
       // Verkehr bewegt sich mit (velocity - v) * 1.8, die Sperre mit velocity -> stehend relativ zur Straße bei v = velocity * (1 - 1/1.8)
-      const standV = velocity * (1 - 1 / SPEED_K);
+      const standV = velocity * (1 - 1 / trafficK);
       for (const t of traffic) {
         const laneIdx = LANES.findIndex(l => Math.abs(l - t.userData.lane) < 1.6);
         if (laneIdx >= 0 && laneIdx !== b.gap && t.position.z > b.z - 25 && t.position.z < b.z + 12) { t.userData.v = standV; t.userData.targetLane = t.userData.lane = LANES[laneIdx]; t.userData.queued = true; }

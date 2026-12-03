@@ -858,14 +858,16 @@ mapScreen.querySelectorAll("[data-map]").forEach(card=>{
 applyMap(selectedMap);
 
 let traffic=[],coins=[],trafficLoading=0,survivalTime=0;
+/* Verkehr bewegt sich echt relativ zur Straße: Autos in gleicher Richtung fahren vorwärts (früher ×1,8 -> sie rollten rückwärts auf dich zu) */
+const TRAFFIC_K=1;
 // POLIZEI: eigenes Modul, Sirene stummschaltbar (gespeichert unter trv_sirenMuted)
 let sirenMuted=!!db.get('soundMuted',db.get('sirenMuted',false));setMuted(sirenMuted);
-const police=createPoliceSystem({scene,loadCarModel:loadTrafficModel,message,isMuted:()=>false,onEvent:e=>{if(e==='star')sfx.starUp();else if(e==='roadblock'||e==='interceptor'||e==='ram')sfx.warning();else if(e==='rammed')sfx.land()},onReward:(amount,label)=>awardCredits(amount,label),spinWheels:(v,d)=>spinVehicleWheels(v,d)});
+const police=createPoliceSystem({trafficK:TRAFFIC_K,scene,loadCarModel:loadTrafficModel,message,isMuted:()=>false,onEvent:e=>{if(e==='star')sfx.starUp();else if(e==='roadblock'||e==='interceptor'||e==='ram')sfx.warning();else if(e==='rammed')sfx.land()},onReward:(amount,label)=>awardCredits(amount,label),spinWheels:(v,d)=>spinVehicleWheels(v,d)});
 const garageStage=createGarageStage(scene);
 const runSys=createRunSystem({db,award:(a,l)=>awardCredits(a,l),message,sfx,addScore:n=>{score+=n},carNames:cars.map(c=>c[0])});
 function endRun(title,text){if(/BUSTED/.test(title))sfx.busted();else if(/TIME/.test(title))sfx.escaped();else sfx.crash();score=runSys.finalScore(score);/* Sprint: Punkte aus der Zielzeit */const res=runSys.finish(score,title);if(res){$('results').innerHTML=res;$('results').classList.remove('hidden');}playing=false;best=Math.max(best,Math.floor(score));db.set('best',best);$('best').textContent=best;$('menu').classList.remove('hidden');$('menu').querySelector('h1').innerHTML=title;$('menu').querySelector('p').textContent=text+' · Score: '+Math.floor(score);$('start').textContent='NOCHMAL FAHREN';leaveDaily();}
 async function addTraffic(){
-  const maxTraffic=Math.min(16,5+Math.floor(survivalTime/25));
+  const maxTraffic=runSys.trafficDir==='oncoming'?Math.min(16,5+Math.floor(survivalTime/25)):Math.min(22,9+Math.floor(survivalTime/18));/* gleiche Richtung: Autos bleiben länger im Bild -> mehr gleichzeitig */
   if(traffic.length+trafficLoading>=maxTraffic||trafficLoading>=2)return;
   trafficLoading++;
   try{
@@ -884,7 +886,7 @@ async function addTraffic(){
     v.userData.targetLane=lane;
     v.userData.behavior=behavior;
     v.userData.aiTimer=2+Math.random()*3;
-    v.userData.v=behavior==='oncoming'?-(55+Math.random()*35):behavior==='blocker'?(12+Math.random()*10):(24+Math.random()*38);
+    v.userData.v=behavior==='oncoming'?-(70+Math.random()*45):behavior==='blocker'?(38+Math.random()*14):(55+Math.random()*40);/* echte km/h auf der Straße */
     v.userData.overtaken=false;
     if(behavior==='blocker')v.scale.multiplyScalar(1.12);
     if(behavior==='oncoming')v.rotation.y+=Math.PI;/* Gegenverkehr: Front zu dir */
@@ -1136,7 +1138,7 @@ function animate(t){requestAnimationFrame(animate);trackFps(Math.min((t-last)/10
 missionState.distance+=move;saveMissionT+=dt;if(saveMissionT>2){saveMissionT=0;db.set('missionState',missionState)}
 if(comboTimer>0){comboTimer-=dt;if(comboTimer<=0){comboCount=0;combo=1;}}
 dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.position.x=curveX(o.position.z)+o.userData.offset});roadProps.forEach(o=>{o.position.z+=move;if(o.position.z>28)o.position.z-=665});if(coastEnvironment)scrollCoast(coastEnvironment,move);if(worldEnvironment)scrollWorld(worldEnvironment,move);traffic.forEach((v,i)=>{
-  spinVehicleWheels(v,Math.abs(v.userData.v/3.6)*dt*1.8);
+  spinVehicleWheels(v,Math.abs(v.userData.v/3.6)*dt);
   v.userData.aiTimer-=dt;
   if(v.userData.aiTimer<=0){
     v.userData.aiTimer=2.2+Math.random()*3.2;
@@ -1148,14 +1150,16 @@ dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.pos
     }
   }
   v.userData.lane=THREE.MathUtils.lerp(v.userData.lane,v.userData.targetLane,dt*(v.userData.behavior==='oncoming'?1.0:.48));
-  v.position.z+=(velocity/3.6-v.userData.v/3.6)*dt*1.8;
+  /* nicht durch das vordere Auto in derselben Spur fahren: Tempo anpassen */
+  if(v.userData.behavior!=='oncoming'){const ahead=traffic.find(o=>o!==v&&o.userData.behavior!=='oncoming'&&o.position.z<v.position.z&&v.position.z-o.position.z<13&&Math.abs(o.userData.lane-v.userData.lane)<1.6);if(ahead&&ahead.userData.v<v.userData.v)v.userData.v=ahead.userData.v;}
+  v.position.z+=(velocity/3.6-v.userData.v/3.6)*dt*TRAFFIC_K;
   v.position.x=curveX(v.position.z)+v.userData.lane;
 if(v.position.z>player.position.z+3&&!v.userData.overtaken&&velocity>v.userData.v){
   v.userData.overtaken=true;
   sfx.passBy(Math.sign(v.position.x-player.position.x));
   awardCredits(100,'OVERTAKE +100');
 }
-if(v.position.z>18){scene.remove(v);traffic.splice(i,1);score+=30}});const spawnInterval=Math.max(.38,1.15-survivalTime*.0025)*(runSys.speedFactor?1:1+.45*(1-warmUp))*runSys.trafficFactor;/* am Anfang etwas weniger Verkehr; RUSH: immer dichter */if(spawn>spawnInterval&&police.allowTrafficSpawn()){spawn=0;addTraffic()}if(coinTimer>2.6){coinTimer=0;addCoin()}coins.forEach((c,i)=>{c.position.z+=move;c.position.x=curveX(c.position.z)+c.userData.lane;c.rotation.z+=dt*2;if(Math.abs((c.position.x-curveX(c.position.z))-playerLaneX)<1.35&&Math.abs(c.position.z-player.position.z)<2){awardCredits(200,'COIN +200');scene.remove(c);coins.splice(i,1)}else if(c.position.z>18){scene.remove(c);coins.splice(i,1)}});for(let v of traffic){
+if(v.position.z>18){scene.remove(v);traffic.splice(i,1);score+=30}else if(v.position.z<-330){scene.remove(v);traffic.splice(i,1)}/* schneller als du davongefahren */});const spawnInterval=Math.max(.38,1.15-survivalTime*.0025)*(runSys.speedFactor?1:1+.45*(1-warmUp))*runSys.trafficFactor;/* am Anfang etwas weniger Verkehr; RUSH: immer dichter */if(spawn>spawnInterval&&police.allowTrafficSpawn()){spawn=0;addTraffic()}if(coinTimer>2.6){coinTimer=0;addCoin()}coins.forEach((c,i)=>{c.position.z+=move;c.position.x=curveX(c.position.z)+c.userData.lane;c.rotation.z+=dt*2;if(Math.abs((c.position.x-curveX(c.position.z))-playerLaneX)<1.35&&Math.abs(c.position.z-player.position.z)<2){awardCredits(200,'COIN +200');scene.remove(c);coins.splice(i,1)}else if(c.position.z>18){scene.remove(c);coins.splice(i,1)}});for(let v of traffic){
 let lateralGap=Math.abs((v.position.x-curveX(v.position.z))-playerLaneX);
 let longitudinalGap=Math.abs(v.position.z-player.position.z);
 if(lateralGap>=2.3&&lateralGap<3.8&&longitudinalGap<3.0&&!v.userData.nearMiss){
