@@ -221,3 +221,30 @@ header #mute{margin-left:0;font-size:15px}
 .hint-small{font-size:10px!important;margin:4px 0 8px}
 .settings{max-height:calc(100vh - 30px);overflow-y:auto}
 #fps{position:fixed;right:12px;bottom:8px;font:700 11px Inter;color:#d9ff3f;background:#000a;padding:3px 7px;border-radius:5px;pointer-events:none;z-index:9}
+
+/* RENN-SYSTEM: Modi, Challenges, Timer, Ergebnis, Erfolge */
+.modes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0 4px}
+.modes button{padding:10px 2px;border-radius:7px;border:1px solid #ffffff22;background:#142235;color:#c7d2df;font:800 10px Inter;letter-spacing:.5px;cursor:pointer;pointer-events:auto}
+.modes button.active{background:#d9ff3f;color:#101609;border-color:#d9ff3f}
+.mode-hint{display:block;color:#9fb0c3;font-size:10px;margin:0 0 10px;min-height:13px}
+.runch .list{margin-top:6px;display:grid;gap:6px}
+.runch .list div{position:relative;font-size:9px;color:#dfe7f1;padding-bottom:5px}
+.runch .list div i{position:absolute;left:0;bottom:0;height:3px;border-radius:3px;background:#45d5ff;width:0;transition:width .3s}
+.runch .list div.done{color:#d9ff3f}.runch .list div.done i{background:#d9ff3f}
+#runTimer{position:fixed;top:78px;left:50%;transform:translateX(-50%);font:900 44px 'Barlow Condensed';color:#fff;text-shadow:0 3px 18px #000;pointer-events:none}
+#runTimer.low{color:#ff4b5c;animation:wantedPulse .5s infinite}
+.results{margin:6px 0 12px;padding:12px;border:1px solid #ffffff1f;border-radius:10px;background:#0c1828}
+.res-mode{font:800 11px Inter;letter-spacing:1.5px;color:#d9ff3f;margin-bottom:8px}
+.res-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.res-grid div small{display:block;font-size:7px;letter-spacing:1.5px;color:#8c9bb0}.res-grid div b{font:800 17px 'Barlow Condensed'}
+.res-ch,.res-ach{display:grid;gap:3px;margin-top:9px;font-size:10px;color:#9fb0c3}.res-ch .ok{color:#d9ff3f}.res-ach{color:#ffd23f}
+.trophies h3{font:800 18px 'Barlow Condensed';margin:16px 0 8px;letter-spacing:1px}
+.trophies .lb{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.trophies .lb>div{padding:10px;border-radius:9px;background:#142235;border:1px solid #ffffff1a;display:grid;gap:3px;font-size:11px}
+.trophies .lb small{color:#8c9bb0;font-size:8px}
+.trophies .ach{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.trophies .ach div{padding:8px 10px;border-radius:8px;background:#101b2b;border:1px solid #ffffff12;opacity:.55}
+.trophies .ach div.on{opacity:1;border-color:#ffd23f66}
+.trophies .ach b{display:block;font-size:11px}.trophies .ach small{font-size:9px;color:#9fb0c3}
+.trophies{max-height:calc(100vh - 30px);overflow-y:auto}
+#menu section{max-height:calc(100vh - 20px);overflow-y:auto}

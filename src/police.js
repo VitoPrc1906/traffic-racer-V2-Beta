@@ -131,7 +131,9 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     group.userData.lights = { red, blue, rg, bg, phase: Math.random() * 6 };
   }
 
-  async function makeCopCar() {
+  let interMat = null;
+  const interceptorPaint = () => interMat || (interMat = new THREE.MeshStandardMaterial({ color: 0x07080c, roughness: .22, metalness: .75 }));
+  async function makeCopCar(variant = 'police') {
     const model = await loadCarModel(POLICE_CAR_INDEX);
     const g = new THREE.Group();
     g.add(model);
@@ -139,7 +141,8 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     model.traverse(o => {
       if (!o.isMesh) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      if (mats.some(m => /^paint/i.test(m?.name || ''))) o.material = Array.isArray(o.material) ? o.material.map(m => /^paint/i.test(m.name) ? policePaint(m) : m) : policePaint(o.material);
+      const paint = m => variant === 'interceptor' ? interceptorPaint() : policePaint(m);
+      if (mats.some(m => /^paint/i.test(m?.name || ''))) o.material = Array.isArray(o.material) ? o.material.map(m => /^paint/i.test(m.name) ? paint(m) : m) : paint(o.material);
     });
     const box = new THREE.Box3().setFromObject(g);
     addLightbar(g, box.max.y, box.max.z - box.min.z);
@@ -159,6 +162,47 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
       scene.add(g); cops.push(g);
     } catch (e) { console.error('Streifenwagen konnte nicht geladen werden', e); }
     finally { loading--; }
+  }
+
+  // INTERCEPTOR (ab 5 Sternen): kündigt Rammangriffe an (Spur blinkt), stößt dann in dieser Spur nach vorne.
+  // Treffer = kein Unfall, aber großer Sprung im BUSTED-Balken. Ausweichen bringt Credits.
+  let interCd = 6;
+  async function spawnInterceptor() {
+    loading++;
+    const myGen = gen;
+    try {
+      const g = await makeCopCar('interceptor');
+      if (!active || myGen !== gen) return;
+      g.position.set(LANES[Math.floor(Math.random() * 3)], 0, 60);
+      g.userData = { ...g.userData, kind: 'interceptor', lane: g.position.x, targetLane: g.position.x, v: 0, mode: 'stalk', timer: 0, rams: 0 };
+      scene.add(g); cops.push(g);
+      message?.('⚠ INTERCEPTOR IM ANMARSCH!'); onEvent?.('interceptor');
+    } catch (e) { console.error('Interceptor konnte nicht geladen werden', e); }
+    finally { loading--; }
+  }
+  function interceptorAI(c, u, dt, playerLane, velocity, cruise) {
+    const PZ = 5;
+    u.timer += dt;
+    if (u.mode === 'stalk') {
+      u.targetLane = playerLane;
+      const err = c.position.z - (PZ + 9);
+      u.v = THREE.MathUtils.clamp(velocity + THREE.MathUtils.clamp(err * 4, -70, 110), 0, cruise * 1.35);
+      if (Math.abs(err) < 2.5 && u.timer > 1.5 && Math.abs(u.lane - playerLane) < .4) { u.mode = 'warn'; u.timer = 0; u.ramLane = playerLane; message?.('⚠ RAMMANGRIFF – WECHSLE DIE SPUR!'); onEvent?.('ram'); }
+    } else if (u.mode === 'warn') {
+      u.targetLane = u.ramLane;
+      u.v = velocity - 6;                                  // holt kurz Schwung
+      if (u.timer > 1.1) { u.mode = 'ram'; u.timer = 0; }
+    } else if (u.mode === 'ram') {
+      u.targetLane = u.ramLane;
+      u.v = velocity + 80;
+      if (c.position.z < PZ - 7) {                         // vorbei ohne Treffer
+        if (!u.hit) onReward?.(400, 'INTERCEPTOR AUSGEWICHEN +400');
+        u.mode = 'recover'; u.timer = 0; u.hit = false; u.rams++;
+      }
+    } else if (u.mode === 'recover') {
+      u.v = Math.max(0, velocity - 70);
+      if (c.position.z > PZ + 14) { if (u.rams >= 3) u.mode = 'fallback'; else { u.mode = 'stalk'; u.timer = 0; } }
+    }
   }
 
   async function spawnRoadblock() {
@@ -205,7 +249,7 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
   let active = false;
   function reset() {
     clearAll();
-    gen++;
+    gen++; interCd = 6;
     engaged = false; heat = 0; pursuitStars = 0; bust = 0; escape = 0; spawnCd = 2; blockCd = 18; heliLevel = 0; lastStars = 0; sirenLevel = 0;
     active = true;
     siren.unlock();
@@ -293,7 +337,9 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     // Streifenwagen nachschicken
     const wantCops = st === 0 ? 0 : Math.min(4, st >= 5 ? 4 : Math.ceil(st * .75) + (st >= 2 ? 1 : 0));
     spawnCd -= dt;
-    const chasing = cops.filter(c => c.userData.mode !== 'fallback').length;
+    const chasing = cops.filter(c => c.userData.mode !== 'fallback' && c.userData.kind !== 'interceptor').length;
+    interCd -= dt;
+    if (st >= 5 && interCd <= 0 && !cops.some(c => c.userData.kind === 'interceptor' && c.userData.mode !== 'fallback')) { interCd = 25; spawnInterceptor(); }
     if (st > 0 && !(engaged && escape > 0) && chasing + loading < wantCops && spawnCd <= 0) { spawnCd = 3.5 + Math.random() * 2; spawnChaser(playerLaneX); }
 
     // Straßensperren ab 3 Sternen
@@ -307,7 +353,8 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     for (let i = cops.length - 1; i >= 0; i--) {
       const c = cops[i], u = c.userData;
       const dz = c.position.z - PZ;                       // > 0: hinter dem Spieler
-      if (u.mode === 'fallback') u.v = Math.max(0, velocity - 90);
+      if (u.kind === 'interceptor' && u.mode !== 'fallback') interceptorAI(c, u, dt, playerLane, velocity, cruise);
+      else if (u.mode === 'fallback') u.v = Math.max(0, velocity - 90);
       else {
         // Ziel: hinter dem Spieler (z + 7), nach kurzer Zeit seitlich daneben (Einkeilen)
         let targetZ = PZ + 5.5;                     // dicht genug, dass die Verfolgungs-Kamera ihn zeigt
@@ -348,11 +395,15 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
 
       const lat = Math.abs(u.lane - playerLaneX), lon = Math.abs(c.position.z - PZ);
       if (u.mode !== 'fallback') nearest = Math.min(nearest, Math.hypot(lat, c.position.z - PZ));
+      // Interceptor: Treffer schiebt den BUSTED-Balken stark nach oben statt Unfall
+      if (u.kind === 'interceptor') {
+        if (lat < 2.1 && lon < 3.4 && jumpHeight < 1.65 && !u.hit && u.mode !== 'fallback') { u.hit = true; bust += BUST_TIME * .55; heat += 5; message?.('💥 GERAMMT!'); onEvent?.('rammed'); }
+      }
       // Zusammenstoß mit dem Spieler
-      if (lat < 2.1 && lon < 3.4) {
+      else if (lat < 2.1 && lon < 3.4) {
         if (jumpHeight > 1.65) { if (!u.jumped) { u.jumped = true; heat += 6; onReward?.(350, 'COP AIR PASS +350'); } }
         else return { title: 'WRECKED<br><em>BY POLICE.</em>', text: 'Zusammenstoß mit der Polizei' };
-      } else if (lat >= 2.1 && lat < 5.3 && lon < 6.8 && u.mode !== 'fallback') {   // nur seitliches Einkeilen
+      } else if (lat >= 2.1 && lat < 5.3 && lon < 6.8 && u.mode !== 'fallback' && u.kind !== 'interceptor') {   // nur seitliches Einkeilen
         pinning++;
       } else if (lat >= 2.1 && lat < 3.4 && lon < 3 && !u.nearMiss) {
         u.nearMiss = true; heat += 7; onReward?.(250, 'COP NEAR MISS +250');
@@ -431,11 +482,12 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     return null;
   }
 
+  function setStartHeat(h) { heat = Math.max(heat, h); }
   let spotEnabled = true;
   function setSpotlight(on) { spotEnabled = !!on; spot.visible = spotEnabled; }
   function allowTrafficSpawn() { return !blocks.some(b => !b.passed && b.z > -235); }
   function stop() { active = false; siren.silence(); }
   function onVisibility(hidden) { if (hidden) siren.suspend(); else siren.unlock(); }
 
-  return { setSpotlight, reset, notify, update, allowTrafficSpawn, stop, onVisibility, get stars() { return stars(); }, get cameraFocus() { return camFocus; }, get heat() { return heat; }, _debug: { spawnRoadblock: () => spawnRoadblock(), get cops() { return cops; }, get blocks() { return blocks; }, get bust() { return bust; }, get escape() { return escape; }, heli, spot } };
+  return { setStartHeat, setSpotlight, reset, notify, update, allowTrafficSpawn, stop, onVisibility, get stars() { return stars(); }, get cameraFocus() { return camFocus; }, get heat() { return heat; }, _debug: { spawnRoadblock: () => spawnRoadblock(), get cops() { return cops; }, get blocks() { return blocks; }, get bust() { return bust; }, get escape() { return escape; }, heli, spot } };
 }
