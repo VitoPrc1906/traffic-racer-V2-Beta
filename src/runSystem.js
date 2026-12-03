@@ -3,13 +3,32 @@
 // Gespeichert (localStorage über db): trv_mode, trv_lifetime, trv_achievements, trv_leaderboard.
 import { reportScore, reportAchievement } from './playGames.js';
 
+// btn = Text im Menü-Knopf; distScore = Punkte für gefahrene Strecke (0 = nur Aktionen zählen)
 export const MODES = {
-  classic:  { name: 'KLASSIK',        short: 'Endlos fahren, Rekord jagen',               scoreMult: 1 },
-  time:     { name: 'ZEITRENNEN',     short: 'Checkpoints alle 1,5 km bringen Zeit',        scoreMult: 1.2 },
-  pursuit:  { name: 'POLIZEI-FLUCHT', short: 'Start mit ★★★ – überlebe so lange du kannst', scoreMult: 1.5 },
-  oncoming: { name: 'GEGENVERKEHR',   short: 'Viel Gegenverkehr, doppelte Punkte',          scoreMult: 2 }
+  classic:  { name: 'KLASSIK',        btn: 'KLASSIK',     short: 'Endlos fahren, Rekord jagen',                                  scoreMult: 1 },
+  time:     { name: 'ZEITRENNEN',     btn: 'ZEIT',        short: 'Checkpoints alle 1,5 km bringen Zeit',                         scoreMult: 1.2 },
+  pursuit:  { name: 'POLIZEI-FLUCHT', btn: 'POLIZEI',     short: 'Start mit ★★★ – überlebe so lange du kannst',                  scoreMult: 1.5 },
+  oncoming: { name: 'GEGENVERKEHR',   btn: 'GEGEN&shy;VERKEHR', short: 'Viel Gegenverkehr, doppelte Punkte',                    scoreMult: 2 },
+  nearmiss: { name: 'NEAR-MISS-JAGD', btn: 'NEAR MISS',   short: 'Nur knappe Vorbeifahrten zählen – jede bringt Zeit, die Kette multipliziert', scoreMult: 1, distScore: 0 },
+  sprint:   { name: '5-KM-SPRINT',    btn: 'SPRINT',      short: '5 km so schnell wie möglich · Gold unter 1:20, Silber 1:35, Bronze 1:55', scoreMult: 1, distScore: 0 },
+  rush:     { name: 'RUSH',           btn: 'RUSH',        short: 'Tempo und Verkehr steigen immer weiter – keine Bremse, ein Leben', scoreMult: 1.5 },
+  daily:    { name: 'TAGES-CHALLENGE', btn: 'TÄGLICH',    short: '', scoreMult: 1 }
 };
 const TIME_START = 45, CHECKPOINT_M = 1500, CHECKPOINT_BONUS = 18;
+const NM_START = 30, NM_CHAIN_WINDOW = 4, SPRINT_M = 5000, SPRINT_MEDALS = [['GOLD', 80], ['SILBER', 95], ['BRONZE', 115]], DAILY_REWARD = 3000;
+const WEATHER_NAMES = { day: '☀ TAG', night: '🌙 NACHT', rain: '🌧 REGEN', storm: '⛈ STURM' };
+export const fmtTime = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// Tages-Challenge: aus dem Datum berechnet -> für alle Spieler am selben Tag gleich
+export function dailyFor(key = todayKey(), carCount = 12) {
+  let h = 2166136261; for (const ch of key) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  const rnd = () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; };
+  const car = Math.floor(rnd() * carCount), weather = ['day', 'night', 'rain', 'storm'][Math.floor(rnd() * 4)];
+  const kind = ['score', 'nearmiss', 'distance'][Math.floor(rnd() * 3)];
+  const n = kind === 'score' ? 12000 + Math.floor(rnd() * 7) * 2000 : kind === 'nearmiss' ? 12 + Math.floor(rnd() * 7) * 2 : 3 + Math.floor(rnd() * 4);
+  const text = kind === 'score' ? `${n.toLocaleString('de-DE')} Punkte` : kind === 'nearmiss' ? `${n} Near Misses` : `${n} km ohne Unfall`;
+  return { key, car, weather, kind, n, text };
+}
 
 // Challenge-Vorlagen: [id, Text(n), Zielwerte, Belohnung je Ziel]
 const CHALLENGES = [
@@ -38,13 +57,17 @@ const ACHIEVEMENTS = [
   ['pursuit90',   'Unaufhaltsam',       'Überlebe 90 s in Polizei-Flucht'],
   ['ghost',       'Geisterfahrer',      '20.000 Punkte im Gegenverkehr'],
   ['challenge3',  'Challenge-Profi',    'Alle 3 Challenges in einem Rennen'],
-  ['score50k',    'Rekordjäger',        '50.000 Punkte in einem Rennen']
+  ['score50k',    'Rekordjäger',        '50.000 Punkte in einem Rennen'],
+  ['chain10',     'Kettenreaktion',     'Near-Miss-Kette ×10 in der Near-Miss-Jagd'],
+  ['sprint_gold', 'Sprint-Gold',        'Gold im 5-km-Sprint'],
+  ['rush120',     'Adrenalin',          'Überlebe 120 s im Rush'],
+  ['daily1',      'Tagessieger',        'Schaffe eine Tages-Challenge']
 ];
 export { ACHIEVEMENTS };
 
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
-export function createRunSystem({ db, award, message, sfx }) {
+export function createRunSystem({ db, award, message, sfx, addScore, carNames = [] }) {
   let mode = MODES[db.get('mode', 'classic')] ? db.get('mode', 'classic') : 'classic';
   let lifetime = Object.assign({ runs: 0, nearMisses: 0, coins: 0, distance: 0 }, db.get('lifetime', {}));
   let unlocked = db.get('achievements', {});
@@ -61,8 +84,10 @@ export function createRunSystem({ db, award, message, sfx }) {
     run = {
       mode, time: 0, distance: 0, topSpeed: 0, nearMisses: 0, overtakes: 0, coins: 0, air: 0, maxStars: 0, escapes: 0, roadblocks: 0,
       interceptorDodges: 0, credits: 0, checkpoints: 0, timeLeft: mode === 'time' ? TIME_START : null, nextCheckpoint: CHECKPOINT_M,
-      challenges: newChallenges(), burst: [], speedRun: 0, noBrake: 0, newAchievements: [], over: false
+      challenges: newChallenges(), burst: [], speedRun: 0, noBrake: 0, newAchievements: [], over: false,
+      chain: 0, chainT: 99, bestChain: 0, sprintTime: null, daily: mode === 'daily' ? dailyFor(todayKey(), carNames.length || 12) : null, dailyDone: false
     };
+    if (mode === 'nearmiss') run.timeLeft = NM_START;
     renderHud();
   }
 
@@ -78,16 +103,19 @@ export function createRunSystem({ db, award, message, sfx }) {
 
   function progress(id, value, absolute = false) {
     if (!run) return;
+    let changed = false;
     for (const c of run.challenges) {
       if (c.id !== id || c.done) continue;
-      c.value = absolute ? Math.max(c.value, value) : c.value + value;
+      const nv = absolute ? Math.max(c.value, value) : c.value + value;
+      if (nv === c.value) continue;
+      c.value = nv; changed = true;
       if (c.value >= c.target) {
         c.done = true; c.value = c.target;
         award(c.reward, `CHALLENGE ✓ ${c.text} +${c.reward}`);
         if (run.challenges.every(x => x.done)) unlock('challenge3');
       }
     }
-    renderHud();
+    if (changed) renderHud();     // nur neu zeichnen, wenn sich etwas geändert hat (spart auf Handys viel Zeit)
   }
 
   // Label-Ereignisse aus awardCredits
@@ -98,6 +126,14 @@ export function createRunSystem({ db, award, message, sfx }) {
       run.nearMisses++; lifetime.nearMisses++;
       run.burst.push(run.time); run.burst = run.burst.filter(t => run.time - t <= 10);
       progress('burst', run.burst.length, true);
+      if (run.mode === 'nearmiss') {
+        run.chain = run.chainT <= NM_CHAIN_WINDOW ? Math.min(10, run.chain + 1) : 1; run.chainT = 0;
+        run.bestChain = Math.max(run.bestChain, run.chain);
+        const plus = Math.max(1.2, 2.5 - run.nearMisses * .03);
+        run.timeLeft += plus; addScore?.(250 * run.chain);
+        if (run.chain >= 10) unlock('chain10');
+      }
+      if (run.daily?.kind === 'nearmiss') dailyCheck(run.nearMisses);
     } else if (label.startsWith('OVERTAKE')) { run.overtakes++; progress('overtake', 1); }
     else if (label.startsWith('COIN')) { run.coins++; lifetime.coins++; progress('coins', 1); }
     else if (label.includes('AIR PASS')) { run.air++; progress('air', 1); if (run.air >= 5) unlock('air5'); }
@@ -111,9 +147,19 @@ export function createRunSystem({ db, award, message, sfx }) {
   }
 
   // jeden Frame während der Fahrt; gibt {end:{title,text}} zurück wenn das Rennen endet (Zeit abgelaufen)
-  function tick(dt, { velocity, topSpeed, braking, stars }) {
+  function dailyCheck(value) {
+    const d = run.daily; if (!d || run.dailyDone || value < d.n) return;
+    run.dailyDone = true; unlock('daily1');
+    if (db.get('dailyDone', '') !== d.key) { db.set('dailyDone', d.key); award(DAILY_REWARD, `CHALLENGE ✓ TAGESZIEL: ${d.text} +${DAILY_REWARD}`); }
+    else message?.('✓ TAGESZIEL ERREICHT (Belohnung heute schon abgeholt)');
+    renderHud();
+  }
+
+  function tick(dt, { velocity, topSpeed, braking, stars, score = 0 }) {
     if (!run || run.over) return null;
     run.time += dt;
+    run.chainT += dt;
+    if (run.mode === 'nearmiss' && run.chain && run.chainT > NM_CHAIN_WINDOW) { run.chain = 0; }
     const m = velocity / 3.6 * dt;
     run.distance += m; lifetime.distance += m;
     run.topSpeed = Math.max(run.topSpeed, velocity);
@@ -140,6 +186,21 @@ export function createRunSystem({ db, award, message, sfx }) {
       }
       if (run.timeLeft <= 0) { run.timeLeft = 0; renderHud(); return { end: { title: 'TIME<br><em>UP.</em>', text: `Zeit abgelaufen · ${run.checkpoints} Checkpoints` } }; }
     }
+    if (run.mode === 'nearmiss') {
+      run.timeLeft -= dt;
+      if (run.timeLeft <= 0) { run.timeLeft = 0; return { end: { title: 'TIME<br><em>UP.</em>', text: `${run.nearMisses} Near Misses · beste Kette ×${run.bestChain}` } }; }
+    }
+    if (run.mode === 'sprint' && run.distance >= SPRINT_M) {
+      run.sprintTime = run.time;
+      const medal = SPRINT_MEDALS.find(m => run.time <= m[1]);
+      if (medal?.[0] === 'GOLD') unlock('sprint_gold');
+      return { end: { title: 'ZIEL<br><em>ERREICHT.</em>', text: `5 km in ${fmtTime(run.time)}${medal ? ' · ' + medal[0] : ''}` } };
+    }
+    if (run.mode === 'rush' && run.time >= 120) unlock('rush120');
+    run.lastScore = score;
+    if (run.daily && !run.dailyDone && (run.hudT = (run.hudT || 0) + dt) > .25) { run.hudT = 0; renderHud(); }
+    if (run.daily?.kind === 'score') dailyCheck(score);
+    if (run.daily?.kind === 'distance') dailyCheck(Math.floor(run.distance / 1000));
     renderTimer();
     return null;
   }
@@ -152,12 +213,17 @@ export function createRunSystem({ db, award, message, sfx }) {
     unlock('first_run');
     if (score >= 50000) unlock('score50k');
     if (run.mode === 'oncoming' && score >= 20000) unlock('ghost');
+    score = finalScore(score);
     const board = db.get('leaderboard', {});
-    const list = (board[run.mode] || []).concat({ score: Math.floor(score), date: new Date().toISOString().slice(0, 10), km: +(run.distance / 1000).toFixed(1) })
-      .sort((a, b) => b.score - a.score).slice(0, 10);
-    board[run.mode] = list; db.set('leaderboard', board);
-    const rank = list.findIndex(e => e.score === Math.floor(score)) + 1;
-    reportScore(run.mode, Math.floor(score));
+    let list = board[run.mode] || [], rank = 0;
+    if (run.mode !== 'sprint' || run.sprintTime) {                   // Sprint nur mit Zielankunft in die Bestenliste
+      const entry = { score: Math.floor(score), date: todayKey(), km: +(run.distance / 1000).toFixed(1) };
+      if (run.sprintTime) entry.time = +run.sprintTime.toFixed(1);
+      list = list.concat(entry).sort((a, b) => b.score - a.score).slice(0, 10);
+      board[run.mode] = list; db.set('leaderboard', board);
+      rank = list.indexOf(entry) + 1;
+      reportScore(run.mode, Math.floor(score));
+    }
     hideHud();
     const f = n => Math.round(n).toLocaleString('de-DE');
     const stat = (k, v) => `<div><small>${k}</small><b>${v}</b></div>`;
@@ -165,7 +231,9 @@ export function createRunSystem({ db, award, message, sfx }) {
       <div class="res-grid">${stat('DISTANZ', (run.distance / 1000).toFixed(2) + ' km')}${stat('TOP SPEED', f(run.topSpeed) + ' km/h')}${stat('ZEIT', f(run.time) + ' s')}
       ${stat('NEAR MISSES', run.nearMisses)}${stat('ÜBERHOLT', run.overtakes)}${stat('AIR PASSES', run.air)}
       ${stat('COINS', run.coins)}${stat('FAHNDUNG', run.maxStars ? '★'.repeat(run.maxStars) : '–')}${stat('CREDITS', '+' + f(run.credits))}
-      ${run.mode === 'time' ? stat('CHECKPOINTS', run.checkpoints) : ''}${run.escapes ? stat('ENTKOMMEN', run.escapes + '×') : ''}</div>
+      ${run.mode === 'time' ? stat('CHECKPOINTS', run.checkpoints) : ''}${run.escapes ? stat('ENTKOMMEN', run.escapes + '×') : ''}
+      ${run.mode === 'nearmiss' ? stat('BESTE KETTE', '×' + run.bestChain) : ''}${run.mode === 'sprint' ? stat('SPRINT', run.sprintTime ? fmtTime(run.sprintTime) : 'NICHT IM ZIEL') : ''}
+      ${run.daily ? stat('TAGESZIEL', run.dailyDone ? '✓ ' + run.daily.text : '✗ ' + run.daily.text) : ''}</div>
       <div class="res-ch">${run.challenges.map(c => `<span class="${c.done ? 'ok' : ''}">${c.done ? '✓' : '✗'} ${c.text}</span>`).join('')}</div>
       ${run.newAchievements.length ? `<div class="res-ach">${run.newAchievements.map(a => `<span>🏆 ${a[1]}</span>`).join('')}</div>` : ''}`;
   }
@@ -175,36 +243,58 @@ export function createRunSystem({ db, award, message, sfx }) {
   function renderHud() {
     const el = q('runChallenges'); if (!el || !run) return;
     el.classList.remove('hidden');
-    el.querySelector('.list').innerHTML = run.challenges.map(c =>
+    const d = run.daily, dv = !d ? 0 : d.kind === 'nearmiss' ? run.nearMisses : d.kind === 'distance' ? run.distance / 1000 : (run.lastScore || 0);
+    el.querySelector('.list').innerHTML = (d ? `<div class="daily ${run.dailyDone ? 'done' : ''}"><span>${run.dailyDone ? '✓ ' : '📅 '}TAGESZIEL: ${d.text}</span><i style="width:${Math.min(100, dv / d.n * 100)}%"></i></div>` : '') + run.challenges.map(c =>
       `<div class="${c.done ? 'done' : ''}"><span>${c.done ? '✓ ' : ''}${c.text}</span><i style="width:${Math.min(100, c.value / c.target * 100)}%"></i></div>`).join('');
   }
   function renderTimer() {
     const el = q('runTimer'); if (!el) return;
-    if (!run || run.mode !== 'time') { el.classList.add('hidden'); return; }
+    if (!run || !['time', 'nearmiss', 'sprint'].includes(run.mode)) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
-    el.textContent = run.timeLeft.toFixed(1);
+    if (run.mode === 'sprint') { el.innerHTML = `${fmtTime(run.time)}<small>${Math.max(0, (SPRINT_M - run.distance) / 1000).toFixed(2)} KM BIS ZIEL</small>`; el.classList.remove('low'); return; }
+    el.innerHTML = run.timeLeft.toFixed(1) + (run.mode === 'nearmiss' ? `<small>${run.chain > 1 ? 'KETTE ×' + run.chain : 'NEAR MISS = +ZEIT'}</small>` : '');
     el.classList.toggle('low', run.timeLeft < 10);
   }
   function hideHud() { q('runChallenges')?.classList.add('hidden'); q('runTimer')?.classList.add('hidden'); }
 
   function renderModes() {
     if (typeof document === 'undefined') return;
-    document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
-    const hint = q('modeHint'); if (hint) hint.textContent = MODES[mode].short;
+    // Knöpfe für alle Modi erzeugen (die Menü-Vorlage hat nur die ersten vier)
+    const box = document.querySelector('[data-mode]')?.parentElement;
+    if (box && box.children.length !== Object.keys(MODES).length) {
+      box.innerHTML = Object.entries(MODES).map(([k, m]) => `<button data-mode="${k}">${m.btn}</button>`).join('');
+      box.classList.add('modes-8');
+    }
+    document.querySelectorAll('[data-mode]').forEach(b => { b.onclick = () => setMode(b.dataset.mode); b.classList.toggle('active', b.dataset.mode === mode); });
+    const hint = q('modeHint'); if (hint) hint.textContent = mode === 'daily' ? dailyText() : MODES[mode].short;
   }
+  function dailyText() {
+    const d = dailyFor(todayKey(), carNames.length || 12), done = db.get('dailyDone', '') === d.key;
+    return `Heute: ${carNames[d.car] || 'Auto ' + (d.car + 1)} (Serie) · ${WEATHER_NAMES[d.weather]} · Ziel: ${d.text} · ${done ? '✓ heute geschafft' : '+' + DAILY_REWARD.toLocaleString('de-DE') + ' CR'}`;
+  }
+  // Sprint: schnellere Zeit = mehr Punkte (für die Bestenliste); sonst unverändert
+  function finalScore(score) { return run?.mode === 'sprint' ? (run.sprintTime ? Math.round(1e6 / run.sprintTime) : 0) : score; }
   function setMode(m) { if (!MODES[m]) return; mode = m; db.set('mode', m); renderModes(); }
 
   function renderTrophies() {
     const el = q('trophyList'); if (!el) return;
     const board = db.get('leaderboard', {});
-    el.innerHTML = `<h3>BESTENLISTE</h3><div class="lb">${Object.entries(MODES).map(([k, m]) => `<div><b>${m.name}</b>${(board[k] || []).slice(0, 5).map((e, i) => `<span>${i + 1}. ${e.score.toLocaleString('de-DE')} <small>${e.km} km · ${e.date}</small></span>`).join('') || '<span><small>noch keine Fahrt</small></span>'}</div>`).join('')}</div>
+    const rows = k => (board[k] || []).filter(e => k !== 'daily' || e.date === todayKey()).slice(0, 5);
+    el.innerHTML = `<h3>BESTENLISTE</h3><div class="lb">${Object.entries(MODES).map(([k, m]) => `<div><b>${m.name}${k === 'daily' ? ' (HEUTE)' : ''}</b>${rows(k).map((e, i) => `<span>${i + 1}. ${e.time ? fmtTime(e.time) : e.score.toLocaleString('de-DE')} <small>${e.km} km · ${e.date}</small></span>`).join('') || '<span><small>noch keine Fahrt</small></span>'}</div>`).join('')}</div>
       <h3>ERFOLGE ${Object.keys(unlocked).length}/${ACHIEVEMENTS.length}</h3><div class="ach">${ACHIEVEMENTS.map(([id, n, d]) => `<div class="${unlocked[id] ? 'on' : ''}"><b>${unlocked[id] ? '🏆' : '🔒'} ${n}</b><small>${d}</small></div>`).join('')}</div>
       <p class="hint-small">Gesamt: ${(lifetime.distance / 1000).toFixed(1)} km · ${lifetime.runs} Rennen · ${lifetime.nearMisses} Near Misses · ${lifetime.coins} Coins</p>`;
   }
 
   return {
-    start, event, tick, finish, setMode, renderModes, renderTrophies,
+    start, event, tick, finish, setMode, renderModes, renderTrophies, finalScore,
     get mode() { return mode; }, get scoreMult() { return MODES[mode].scoreMult; }, get active() { return !!run && !run.over; },
+    // Strecken-Punkte (0 bei Near-Miss-Jagd und Sprint)
+    get distScore() { return MODES[mode].distScore ?? 1; },
+    // RUSH: Tempo-Faktor steigt ohne Ende (null = normaler sanfter Start), Verkehr wird dichter, keine Bremse
+    get speedFactor() { return run && !run.over && run.mode === 'rush' ? .85 + run.time * .0055 : null; },
+    get trafficFactor() { return run && !run.over && run.mode === 'rush' ? Math.max(.45, 1 - run.time * .005) : 1; },
+    get allowBrake() { return mode !== 'rush'; },
+    get daily() { return dailyFor(todayKey(), carNames.length || 12); },
     _debug: { get run() { return run; }, get unlocked() { return unlocked; } }
   };
 }

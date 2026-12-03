@@ -453,3 +453,7 @@ body.ctl-tilt .controls{justify-content:space-between!important}
   .sr-save{padding:8px 10px}
   .sr-discard,.sr-commit{padding:10px 9px;font-size:9px}
 }
+/* Neue Spielmodi: Untertitel unter der Uhr, Tagesziel in der Challenge-Liste */
+#runTimer small{display:block;font:800 10px Inter;letter-spacing:2px;color:#d9ff3f;text-align:center;margin-top:-2px}
+.runch .list .daily{border-color:#ffb02e88!important}.runch .list .daily span{color:#ffcf7a}
+.runch .list .daily i{background:#ffb02e!important}
