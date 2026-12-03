@@ -398,3 +398,58 @@ body.in-showroom #toast{z-index:9}
 /* Steuerung „Handy kippen“: Lenkknöpfe weg, nur N2O und JUMP bleiben */
 body.ctl-tilt .controls #left,body.ctl-tilt .controls #right{display:none!important}
 body.ctl-tilt .controls{justify-content:space-between!important}
+
+/* ===================== AUTOHAUS + GARAGE (Tuning mit Vorschau/Speichern) ===================== */
+.shop-btn{border-color:#ffb02e88!important;color:#ffcf7a!important}
+.sr-tabs{grid-template-columns:repeat(6,1fr)!important}
+.sr-tabs.hidden{display:none}
+.sr-tabs button{font-size:9px!important;padding:13px 2px!important;letter-spacing:.5px!important}
+.sr-content h3{display:flex;align-items:baseline;gap:8px}
+.sr-content h3 em{margin-left:auto;font:800 10px Inter;font-style:normal;color:#ffcf7a;letter-spacing:.5px}
+.sr-note{font-size:10px;color:#9fb0c3;margin:6px 0 2px;line-height:1.4}
+.cl-row{display:flex;flex-wrap:wrap;gap:7px}
+.cl{width:34px;height:34px;border-radius:50%;border:2px solid #ffffff2a;padding:0;position:relative;flex:none;display:grid;place-items:center;font-size:15px;color:#fff;cursor:pointer}
+.cl.sel{border-color:#d9ff3f;box-shadow:0 0 0 2px #d9ff3f55}
+.cl.stock{width:auto;border-radius:17px;padding:0 10px;background:#18222f;font:800 9px Inter;letter-spacing:1px}
+.cl.pick{background:conic-gradient(red,#ff0,lime,cyan,blue,#f0f,red)}
+.cl.pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;border:0;padding:0}
+.op-row{display:flex;flex-wrap:wrap;gap:6px}
+.op{flex:1 1 auto;min-width:72px;padding:9px 8px;border-radius:9px;border:1px solid #ffffff22;background:#101a27;color:#dfe7f0;font:800 10px Inter;letter-spacing:.5px}
+.op small{display:block;font-size:8px;color:#ffcf7a;margin-top:3px}
+.op.sel{border-color:#d9ff3f;color:#d9ff3f;background:#1a2414}
+.sl-row{display:flex;align-items:center;gap:12px}
+.sl-row input{flex:1;accent-color:#d9ff3f;height:28px;pointer-events:auto}
+.sl-row b{width:52px;text-align:right;font:800 13px 'Barlow Condensed'}
+.pf{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #ffffff12}
+.pf-t{flex:1;min-width:0}.pf-t b{font:800 14px 'Barlow Condensed';letter-spacing:1px}
+.pf-t small{display:block;font-size:9px;color:#9fb0c3;margin:1px 0 5px}
+.pf-seg{display:flex;gap:2px}.pf-seg i{flex:1;height:5px;border-radius:2px;background:#223143}
+.pf-seg i.on{background:linear-gradient(90deg,#45d5ff,#d9ff3f)}.pf-seg i.new{background:#ffb02e}
+.pf-minus,.pf-plus{border-radius:8px;border:1px solid #d9ff3f66;background:#0f1a10;color:#d9ff3f;font:900 11px Inter;padding:9px 10px;white-space:nowrap}
+.pf-minus{width:34px;padding:9px 0;border-color:#ffffff30;color:#fff;background:#18222f}
+.pf-minus:disabled,.pf-plus:disabled{opacity:.35;cursor:default}
+.su{display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;border:1px solid #ffffff1c;margin-top:8px;background:#0e1723}
+.su.act{border-color:#d9ff3f88}.su>i{width:26px;height:26px;border-radius:50%;flex:none;border:2px solid #ffffff40}
+.su div{flex:1;min-width:0}.su b{font:800 13px 'Barlow Condensed';letter-spacing:1px}.su small{display:block;font-size:9px;color:#9fb0c3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.su button{border-radius:8px;border:1px solid #45d5ff88;background:#0d1b2a;color:#7fe0ff;font:900 10px Inter;padding:8px 12px}
+.spec{display:grid;grid-template-columns:1fr 1fr;gap:6px}.spec div{background:#0e1723;border-radius:8px;padding:8px 10px}
+.spec small{display:block;font-size:8px;color:#9fb0c3;letter-spacing:1px;font-weight:800}.spec b{font:800 17px 'Barlow Condensed'}
+.shop-list{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.shop-list button{text-align:left;padding:9px 10px;border-radius:9px;border:1px solid #ffffff1c;background:#0e1723;color:#fff}
+.shop-list button.sel{border-color:#ffb02e}.shop-list b{display:block;font:800 13px 'Barlow Condensed';letter-spacing:.5px}.shop-list small{font-size:8px;color:#9fb0c3;font-weight:800}
+.sr-stat.up small{color:#ffcf7a}.sr-stat.up i b{background:linear-gradient(90deg,#45d5ff,#ffb02e)}
+.sr-save{display:flex;align-items:center;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #ffb02e55;background:#140f05f0}
+.sr-save.hidden{display:none}
+.sr-save-info{flex:1;min-width:0}.sr-save-info b{font:900 17px 'Barlow Condensed';color:#ffcf7a}
+.sr-save-info small{display:block;font-size:8px;color:#c9b68e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sr-discard,.sr-commit{border-radius:8px;font:900 10px Inter;letter-spacing:1px;padding:11px 12px;border:0}
+.sr-discard{background:#2a3340;color:#fff}.sr-commit{background:#d9ff3f;color:#101609}.sr-commit.poor{background:#5a4a2a;color:#e9d4a8}
+.showroom.shop .sr-action{background:#ffb02e}
+@media (max-width:760px){
+  .sr-tabs{grid-template-columns:repeat(3,1fr)!important}
+  .sr-tabs button{padding:9px 2px!important}
+  .cl{width:30px;height:30px}
+  .op{min-width:64px;padding:8px 6px;font-size:9px}
+  .sr-save{padding:8px 10px}
+  .sr-discard,.sr-commit{padding:10px 9px;font-size:9px}
+}

@@ -2,6 +2,7 @@
 // und 3D-Garage (Drehscheibe + Kamerafahrt um das Auto).
 // Gespeichert: trv_carStyle = { [autoIndex]: { paint, rim } }, trv_customsOwned = { p3: true, r2: true, ... } (gekaufte Lacke/Felgen gelten für alle Autos)
 import * as THREE from 'three';
+import { FINISHES, normalizeStyle } from './tuning.js';
 
 export const PAINTS = [
   { name: 'ORIGINAL',      price: 0 },
@@ -53,13 +54,17 @@ function restyle(o, test, def, cacheKey) {
   const orig = o.userData[cacheKey];
   const next = orig.map(m => {
     if (!test(m)) return m;
-    if (!def.color && !def.stripe && !def.tint && !def.solid) return m;   // ORIGINAL
+    if (!def.color && !def.stripe && !def.tint && !def.solid && !def.finish) return m;   // ORIGINAL
     const c = m.clone();
     if (def.tint) { c.color = m.color.clone().multiplyScalar(def.tint.c); c.transparent = true; c.opacity = Math.max(m.opacity ?? 1, def.tint.o); c.needsUpdate = true; return c; }
     if (def.solid) { c.color = new THREE.Color(def.solid); c.map = null; c.needsUpdate = true; return c; }
-    if (!def.color) { if (def.stripe) addStripe(c, o, def.stripe); return c; }
-    c.color = new THREE.Color(def.color); c.roughness = def.rough; c.metalness = def.metal;
-    if (c.map && def.color) c.map = null;                                // Farbtextur würde die neue Farbe einfärben
+    if (def.color) { c.color = new THREE.Color(def.color); if (c.map) c.map = null; }   // Farbtextur würde die neue Farbe einfärben
+    if (def.finish) {
+      c.roughness = def.finish.rough; c.metalness = def.finish.metal;
+      if (c.clearcoat !== undefined) { c.clearcoat = def.finish.coat; c.clearcoatRoughness = def.finish === FINISHES.matte ? .8 : .08; }
+      if (def.finish.sheen && c.sheen !== undefined) { c.sheen = .6; c.sheenColor = new THREE.Color(0xffffff); }
+      if (def.finish === FINISHES.matte) c.envMapIntensity = .35;
+    } else if (def.rough !== undefined) { c.roughness = def.rough; c.metalness = def.metal; }
     if (def.glow) { c.emissive = new THREE.Color(def.color); c.emissiveIntensity = .9; }
     if (def.stripe) addStripe(c, o, def.stripe);
     c.needsUpdate = true;
@@ -69,7 +74,8 @@ function restyle(o, test, def, cacheKey) {
 }
 
 // Doppelter Rennstreifen in Fahrzeuglängsrichtung, in Objekt-Koordinaten des Lack-Meshes (Breitenachse automatisch ermittelt)
-function addStripe(mat, mesh, color) {
+function addStripe(mat, mesh, stripe) {
+  const color = stripe.c, type = stripe.t;
   const g = mesh.geometry; g.computeBoundingBox();
   const bb = g.boundingBox, root = findStyleRoot(mesh);
   // welche Geometrie-Achse zeigt in Fahrzeug-Querrichtung (x der Spielergruppe)?
@@ -84,10 +90,10 @@ function addStripe(mat, mesh, color) {
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvStripe = abs(position.${'xyz'[axis]} - (${center.toFixed(5)})) / ${W.toFixed(5)};`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vStripe; uniform vec3 uStripeC;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float sA = smoothstep(0.018, 0.022, vStripe) * (1.0 - smoothstep(0.098, 0.102, vStripe));
+        float sA = ${type === 2 ? '1.0 - smoothstep(0.082, 0.086, vStripe)' : 'smoothstep(0.018, 0.022, vStripe) * (1.0 - smoothstep(0.098, 0.102, vStripe))'};
         diffuseColor.rgb = mix(diffuseColor.rgb, uStripeC, sA);`);
   };
-  mat.customProgramCacheKey = () => 'stripe' + axis + center.toFixed(3) + W.toFixed(3) + color;
+  mat.customProgramCacheKey = () => 'stripe' + type + axis + center.toFixed(3) + W.toFixed(3) + color;
   mat.map = null;
 }
 function inWheel(o) { for (let p = o; p; p = p.parent) { if (/^Wheel_/i.test(p.name)) return true; if (p.userData?.styleRoot) return false; } return false; }
@@ -169,6 +175,7 @@ function addSpoiler(root, M, type) {
 
 function addNeon(root, M, color) {
   const g = new THREE.Group(); g.userData.styleAddon = true;
+  color = new THREE.Color(color);
   const mat = new THREE.MeshBasicMaterial({ color, map: neonTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .95 });
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(M.width * 1.5, M.length * 1.15), mat);
   plane.rotation.x = -Math.PI / 2; plane.position.set(0, .035, (M.box.min.z + M.box.max.z) / 2); plane.userData.styleAddon = true; plane.renderOrder = 2;
@@ -209,47 +216,195 @@ function hideFactoryWing(root, hide) {
   }
 }
 
-export function applyCarStyle(player, style = {}) {
-  const paint = PAINTS[style.paint || 0] || PAINTS[0], rim = RIMS[style.rim || 0] || RIMS[0];
+// ---------- Räder: Drehpunkt (Pivot) je Rad für Spurbreite, Sturz, Felgengröße und Tieferlegung ----------
+const WHEEL_RE = /^Wheel_(FL|FR|RL|RR)$/i;
+const hexNum = c => typeof c === 'string' ? parseInt(c.slice(1), 16) : c;
+// Vektor v (Koordinaten der Auto-Gruppe) als Verschiebung im lokalen System von node
+function deltaIn(node, root, v) {
+  const a = root.localToWorld(new THREE.Vector3()), b = root.localToWorld(v.clone());
+  return node.worldToLocal(b).sub(node.worldToLocal(a));
+}
+function ensurePivot(w) {
+  if (w.userData.pivot) return w.userData.pivot;
+  const p = new THREE.Group(); p.name = 'Pivot_' + w.name; p.userData.wheelPivot = true;
+  w.parent.add(p); p.position.copy(w.position); p.userData.base = p.position.clone();
+  w.position.set(0, 0, 0); p.add(w); w.userData.pivot = p;
+  return p;
+}
+// Lage der Räder im Ruhezustand (einmal je Auto gemessen)
+function wheelRest(root, wheels) {
+  if (root.userData.wheelRest) return root.userData.wheelRest;
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const rest = wheels.map(w => {
+    const bb = new THREE.Box3(), v = new THREE.Vector3();
+    w.traverse(o => { if (!o.isMesh || o.userData.styleAddon) return; const p = o.geometry.attributes.position, m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), st = Math.max(1, Math.floor(p.count / 1500)); for (let i = 0; i < p.count; i += st) bb.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(m)); });
+    const c = bb.getCenter(new THREE.Vector3());
+    return { w, center: c, radius: (bb.max.y - bb.min.y) / 2, side: Math.sign(c.x) || 1, bottom: bb.min.y };
+  });
+  // Bodenfreiheit der Karosserie (ohne Räder) -> begrenzt die Tieferlegung
+  let bottom = Infinity; const v = new THREE.Vector3();
+  root.traverse(o => { if (!o.isMesh || !o.visible || o.userData.styleAddon || inWheel(o)) return; const p = o.geometry.attributes.position, m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), st = Math.max(1, Math.floor(p.count / 3000)); for (let i = 0; i < p.count; i += st) bottom = Math.min(bottom, v.fromBufferAttribute(p, i).applyMatrix4(m).y); });
+  rest.bodyBottom = Number.isFinite(bottom) ? bottom : 0;
+  root.userData.wheelRest = rest;
+  return rest;
+}
+
+// Felgen-Designs: Abdeckung auf der Außenseite der Felge, dreht sich mit dem Rad
+function addRimDesign(root, info, design, rimDef) {
+  const w = info.w;
+  w.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(w.matrixWorld).invert(), v = new THREE.Vector3();
+  const all = new THREE.Box3(), alloy = [];
+  w.traverse(o => {
+    if (!o.isMesh || o.userData.styleAddon) return;
+    const p = o.geometry.attributes.position, m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), st = Math.max(1, Math.floor(p.count / 1500));
+    const rimMesh = (o.userData.origRim || (Array.isArray(o.material) ? o.material : [o.material])).some(isRim);
+    for (let i = 0; i < p.count; i += st) { v.fromBufferAttribute(p, i).applyMatrix4(m); all.expandByPoint(v); if (rimMesh) alloy.push(v.clone()); }
+  });
+  const size = all.getSize(new THREE.Vector3()), center = all.getCenter(new THREE.Vector3());
+  const axis = size.x <= size.y && size.x <= size.z ? 0 : size.y <= size.z ? 1 : 2;           // Achse = kürzeste Ausdehnung (Reifenbreite)
+  const outDir = deltaIn(w, root, new THREE.Vector3(info.side, 0, 0)).normalize(), sgn = Math.sign(outDir.getComponent(axis)) || 1;
+  const radial = p => { const q = p.clone().sub(center); q.setComponent(axis, 0); return q.length(); };
+  const tyreR = Math.max(...[0, 1, 2].filter(i => i !== axis).map(i => size.getComponent(i))) / 2;
+  let r = tyreR * .66, face = center.getComponent(axis) + sgn * size.getComponent(axis) * .4;
+  if (alloy.length) { r = Math.max(...alloy.map(radial)); face = sgn > 0 ? Math.max(...alloy.map(p => p.getComponent(axis))) : Math.min(...alloy.map(p => p.getComponent(axis))); }
+  r = Math.min(r, tyreR * .82);
+  const g = new THREE.Group(); g.userData.styleAddon = true; g.userData.rimDesign = true;
+  const dir = new THREE.Vector3(); dir.setComponent(axis, sgn);
+  g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  g.position.copy(center); g.position.setComponent(axis, face + sgn * r * .012);
+  const fin = rimDef.finish || FINISHES.metallic;
+  const metal = new THREE.MeshStandardMaterial({ color: rimDef.color ?? 0xc9ced6, roughness: fin.rough ?? .25, metalness: fin.metal ?? .85 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x121417, roughness: .6, metalness: .4 });
+  const add = (geo, mat, x = 0, y = 0, z = 0, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.userData.styleAddon = true; g.add(m); return m; };
+  const lip = new THREE.TorusGeometry(r * .955, r * .045, 6, 40); lip.rotateX(Math.PI / 2);
+  add(lip, metal, 0, r * .01);
+  if (design === 1) {
+    add(new THREE.CylinderGeometry(r * .93, r * .93, r * .03, 40), metal, 0, -r * .005);
+    add(new THREE.CylinderGeometry(r * .2, r * .2, r * .05, 24), dark, 0, r * .015);
+  } else {
+    const n = design === 2 ? 5 : 10, sw = design === 2 ? r * .2 : r * .085;
+    add(new THREE.CylinderGeometry(r * .94, r * .94, r * .02, 40), dark, 0, -r * .03);         // dunkle Felgenschüssel deckt die Serienfelge ab
+    for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; add(new THREE.BoxGeometry(sw, r * .06, r * .8), metal, Math.sin(a) * r * .5, 0, Math.cos(a) * r * .5, a); }
+    add(new THREE.CylinderGeometry(r * .24, r * .26, r * .08, 24), metal, 0, r * .01);
+    add(new THREE.CylinderGeometry(r * .1, r * .1, r * .09, 16), dark, 0, r * .025);
+  }
+  w.add(g);
+}
+
+// ---------- Bodykit: Frontsplitter, Seitenschweller, Heckdiffusor, Lufthutze ----------
+function addBodyKit(root, M, st, rest) {
+  const g = new THREE.Group(); g.userData.styleAddon = true;
+  const mat = carbon();
+  const box = (w, h, d, x, y, z, rx = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.userData.styleAddon = true; g.add(m); return m; };
+  const H = M.box.max.y - M.box.min.y;
+  const lowPts = (z0, z1) => M.pts.filter(p => p.z >= z0 && p.z <= z1 && p.y < M.box.min.y + H * .45);
+  const minY = list => list.length ? Math.min(...list.map(p => p.y)) : M.box.min.y;
+  const halfW = list => list.length ? Math.max(...list.map(p => Math.abs(p.x))) : M.width / 2;
+  const front = M.box.min.z, rear = M.box.max.z;
+  if (st.splitter) {
+    const f = lowPts(front, front + .4), y = Math.max(.06, minY(f) - .012), w = halfW(lowPts(front + .1, front + .45)) * 2 * .9;
+    box(w, .025, .34, 0, y, front + .14);
+    for (const s of [-1, 1]) box(.02, .07, .16, s * w / 2, y + .03, front + .1);              // Seitenfinnen
+  }
+  if (st.skirts && rest.length >= 4) {
+    const zs = rest.map(r => r.center.z), R = Math.max(...rest.map(r => r.radius));
+    const zA = Math.min(...zs) + R * 1.15, zB = Math.max(...zs) - R * 1.15;
+    if (zB - zA > .4) {
+      const mid = lowPts(zA, zB), y = Math.max(.07, minY(mid) + .02), hw = halfW(lowPts(zA + .2, zB - .2));
+      for (const s of [-1, 1]) box(.07, .1, zB - zA, s * (hw - .015), y, (zA + zB) / 2);
+    }
+  }
+  if (st.diffuser) {
+    const r = lowPts(rear - .45, rear), y = Math.max(.12, minY(r) - .008), w = halfW(lowPts(rear - .5, rear - .1)) * 2 * .66;
+    box(w, .025, .42, 0, y, rear - .2, .12);
+    for (let i = 0; i < 5; i++) box(.018, .08, .34, (i - 2) * w / 5, y - .04, rear - .19);
+  }
+  if (st.scoop) {
+    // vordere Haube suchen: Lack-Oberfläche ohne Glas darüber
+    let best = null;
+    for (let z = front + .55; z < front + M.length * .36; z += .04) {
+      const yp = M.paintSurface(0, z), ys = M.surface(0, z);
+      const ok = yp !== null && ys !== null && Math.abs(yp - ys) < .01 && yp > M.box.min.y + H * .45;
+      if (ok) { if (!best) best = { z0: z, z1: z }; else best.z1 = z; }
+      else if (best) break;
+    }
+    if (best && best.z1 - best.z0 > .3) {
+      const zc = (best.z0 + best.z1) / 2, ya = M.paintSurface(0, zc - .18), yb = M.paintSurface(0, zc + .18), yc = M.paintSurface(0, zc);
+      const slope = ya !== null && yb !== null ? Math.atan2(yb - ya, .36) : 0;
+      const s = box(.5, .09, .44, 0, yc + .035, zc, -slope);
+      const intake = new THREE.Mesh(new THREE.BoxGeometry(.4, .05, .02), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+      intake.position.set(0, .005, -.225); intake.userData.styleAddon = true; s.add(intake);
+    }
+  }
+  root.add(g);
+}
+
+export function applyCarStyle(player, rawStyle = {}) {
+  const st = normalizeStyle(rawStyle);
   player.userData.styleRoot = true;
   player.updateMatrixWorld(true);
-  const stripe = STRIPE_COLORS[style.stripe || 0] || 0;
-  const tint = TINT[style.tint || 0], caliper = CALIPER_COLORS[style.caliper || 0] || 0;
+  const paintFin = st.paint.f !== 'stock' ? FINISHES[st.paint.f] : null, rimFin = st.rim.f !== 'stock' ? FINISHES[st.rim.f] : null;
+  const paintDef = { color: st.paint.c ? hexNum(st.paint.c) : null, finish: paintFin, stripe: st.stripe.t ? { t: st.stripe.t, c: hexNum(st.stripe.c) } : 0 };
+  const rimDef = { color: st.rim.c ? hexNum(st.rim.c) : null, finish: rimFin };
+  const tint = [null, { c: .55, o: .72 }, { c: .3, o: .84 }, { c: .12, o: .94 }][st.tint];
   player.traverse(o => {
     if (!o.isMesh || !o.material || o.userData.styleAddon) return;
-    restyle(o, isPaint, Object.assign({}, paint, { stripe }), 'origPaint');
-    if (inWheel(o)) restyle(o, isRim, rim, 'origRim');       // 'Alloy' gibt es auch an Auspuff/Zierteilen -> nur Räder
+    restyle(o, isPaint, paintDef, 'origPaint');
+    if (inWheel(o)) restyle(o, isRim, rimDef, 'origRim');       // 'Alloy' gibt es auch an Auspuff/Zierteilen -> nur Räder
     restyle(o, isGlass, tint ? { tint } : {}, 'origGlass');
-    restyle(o, isCaliper, caliper ? { solid: caliper } : {}, 'origCaliper');
+    restyle(o, isCaliper, st.caliper ? { solid: hexNum(st.caliper) } : {}, 'origCaliper');
   });
-  // Tieferlegen: nur die Karosserie ("Body"), Räder bleiben am Boden
-  const drop = [0, .04, .07][style.lower || 0] || 0;
-  const rs = new THREE.Vector3(); player.getWorldScale(rs);
-  // Verschiebung um dy (Meter, Spieler-Koordinaten nach oben) im lokalen System des Elternknotens
+  // alte Anbauteile entfernen (auch Felgen-Abdeckungen an den Rädern)
+  const old = []; player.traverse(o => { if (o.userData.styleAddon && (o.parent === player || o.userData.rimDesign)) old.push(o); });
+  old.forEach(o => o.parent.remove(o));
+
+  // Fahrwerk: Karosserie absenken, Räder bleiben am Boden; Spur, Sturz, Felgengröße am Rad-Pivot
+  let drop = 0;
+  const body = player.getObjectByName('Body');
+  const wheels = []; player.traverse(o => { if (WHEEL_RE.test(o.name)) wheels.push(o); });
+  wheels.forEach(w => { const p = w.userData.pivot; if (p) { p.position.copy(p.userData.base); p.quaternion.identity(); p.scale.setScalar(1); } });
   const shift = (o, dy) => {
     if (!o.userData.basePos) o.userData.basePos = o.position.clone();
     o.position.copy(o.userData.basePos);
-    if (!dy) return;
-    o.parent.updateMatrixWorld(true);
-    const inv = new THREE.Matrix4().copy(o.parent.matrixWorld).invert();
-    const a = new THREE.Vector3(0, 0, 0).applyMatrix4(o.parent.matrixWorld), b = a.clone().add(new THREE.Vector3(0, dy * rs.y, 0));
-    o.position.add(b.applyMatrix4(inv).sub(a.applyMatrix4(inv)));
+    if (dy) { o.parent.updateMatrixWorld(true); o.position.add(deltaIn(o.parent, player, new THREE.Vector3(0, dy, 0))); }
   };
-  const body = player.getObjectByName('Body');
-  if (body) {
-    const wheels = []; body.traverse(o => { if (/^Wheel_/i.test(o.name)) wheels.push(o); });
-    wheels.forEach(w => shift(w, 0));                    // erst Grundstellung
-    shift(body, -drop);
-    body.updateMatrixWorld(true);
-    wheels.forEach(w => shift(w, drop));                 // Räder bleiben auf dem Boden
+  if (body) shift(body, 0);
+  player.updateMatrixWorld(true);
+  const rest = wheelRest(player, wheels);
+  // höchstens so tief, dass die Karosserie 1,5 cm über dem Boden bleibt
+  player.userData.maxRide = Math.max(0, Math.floor((rest.bodyBottom - .015) * 100));
+  drop = Math.min(st.ride, player.userData.maxRide) / 100;
+  if (body) shift(body, -drop);
+  player.updateMatrixWorld(true);
+  const grow = 1 + st.wheel / 100, camber = THREE.MathUtils.degToRad(st.camber);
+  for (const r of rest) {
+    const p = ensurePivot(r.w), parent = p.parent;
+    parent.updateMatrixWorld(true);
+    p.position.copy(p.userData.base).add(deltaIn(parent, player, new THREE.Vector3(r.side * st.track / 100, drop + r.radius * (grow - 1), 0)));
+    const ax = deltaIn(parent, player, new THREE.Vector3(0, 0, 1)).normalize();
+    p.scale.setScalar(grow);
+    if (camber) {
+      // Oberkante des Rads nach innen (negativer Sturz). Richtung prüfen: Radachse (lokal x) zeigt nach außen und muss dabei nach unten kippen
+      p.quaternion.setFromAxisAngle(ax, r.side * camber);
+      p.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(player.matrixWorld).invert();
+      const axle = new THREE.Vector3(1, 0, 0).transformDirection(new THREE.Matrix4().multiplyMatrices(inv, r.w.matrixWorld));
+      if (axle.x * r.side < 0) axle.negate();
+      if (axle.y > 0) p.quaternion.setFromAxisAngle(ax, -r.side * camber);
+    }
   }
+  player.updateMatrixWorld(true);
+  if (st.rimDesign) for (const r of rest) addRimDesign(player, r, st.rimDesign, rimDef);
+
   // Anbauteile neu setzen
-  player.children.filter(c => c.userData.styleAddon).forEach(c => player.remove(c));
-  hideFactoryWing(player, !!style.spoiler);
+  hideFactoryWing(player, !!st.spoiler);
   const M = bodyMetrics(player);
   if (!M) return;
-  if (style.spoiler) addSpoiler(player, M, style.spoiler);
-  if (style.neon) addNeon(player, M, NEON_COLORS[style.neon]);
+  if (st.spoiler) addSpoiler(player, M, st.spoiler);
+  if (st.neon) addNeon(player, M, st.neon);
+  if (st.splitter || st.skirts || st.diffuser || st.scoop) addBodyKit(player, M, st, rest);
 }
 
 // ---------- 3D-Garage ----------
