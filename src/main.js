@@ -32,8 +32,13 @@ function saveUpgrades(){db.set('upgrades',upgrades);}
 $('coins').textContent=credits;$('wallet').textContent=credits;$('best').textContent=best;
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x8ca9bb);scene.fog=new THREE.Fog(0x8ca9bb,85,320);
 const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,600);camera.position.set(0,8.4,18);
-const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;renderer.domElement.style.width='100vw';renderer.domElement.style.height='100vh';renderer.domElement.style.display='block';$('game').appendChild(renderer.domElement);
-scene.add(new THREE.HemisphereLight(0xd7e9f5,0x343b32,1.5));let sun=new THREE.DirectionalLight(0xffe7c7,2.4);sun.position.set(-15,25,10);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);sun.shadow.camera.left=-25;sun.shadow.camera.right=25;sun.shadow.camera.top=35;sun.shadow.camera.bottom=-35;scene.add(sun);
+/* GRAFIK-STUFEN: AUTO misst im ersten Rennen die FPS und senkt die Stufe bei Bedarf (gespeichert). Kantenglättung wirkt erst nach Neustart. */
+const GFX={low:{name:'NIEDRIG',pr:.85,shadow:0,aa:false,spot:false},mid:{name:'MITTEL',pr:1.2,shadow:1024,aa:true,spot:true},high:{name:'HOCH',pr:1.6,shadow:1536,aa:true,spot:true}};
+let gfxSetting=db.get('gfx','auto');if(!['auto','low','mid','high'].includes(gfxSetting))gfxSetting='auto';
+let gfxLevel=gfxSetting==='auto'?(GFX[db.get('gfxAuto','high')]?db.get('gfxAuto','high'):'high'):gfxSetting;
+const gfxPR=()=>Math.min(devicePixelRatio||1,GFX[gfxLevel].pr);
+const renderer=new THREE.WebGLRenderer({antialias:GFX[gfxLevel].aa,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(gfxPR());renderer.shadowMap.enabled=GFX[gfxLevel].shadow>0;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;renderer.domElement.style.width='100vw';renderer.domElement.style.height='100vh';renderer.domElement.style.display='block';$('game').appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd7e9f5,0x343b32,1.5));let sun=new THREE.DirectionalLight(0xffe7c7,2.4);sun.position.set(-15,25,10);sun.castShadow=GFX[gfxLevel].shadow>0;sun.shadow.mapSize.set(GFX[gfxLevel].shadow||1024,GFX[gfxLevel].shadow||1024);sun.shadow.camera.left=-25;sun.shadow.camera.right=25;sun.shadow.camera.top=35;sun.shadow.camera.bottom=-35;scene.add(sun);
 const mat=(c,r=.65,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m}),asphalt=mat(0x242a30,.98),white=mat(0xe5e7e6),soil=mat(0x465944),railmat=mat(0x9ca6ad,.35,.7),rubber=mat(0x0b0d10),glass=mat(0x132738,.16,.55);
 function asphaltTexture(){let c=document.createElement('canvas');c.width=512;c.height=512;let x=c.getContext('2d');x.fillStyle='#343a40';x.fillRect(0,0,512,512);for(let i=0;i<18000;i++){let v=35+Math.random()*45;x.fillStyle=`rgba(${v},${v},${v},${Math.random()*.22})`;x.fillRect(Math.random()*512,Math.random()*512,1+Math.random()*2,1+Math.random()*2)}let t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(2,40);t.colorSpace=THREE.SRGBColorSpace;return t}
 asphalt.map=asphaltTexture();asphalt.needsUpdate=true;
@@ -992,6 +997,38 @@ function selectControl(mode){
   if(mode==='tilt' && playing) gyro();
 }
 
+function applyGfx(level){
+  const old=GFX[gfxLevel],g=GFX[level];gfxLevel=level;
+  renderer.setPixelRatio(gfxPR());resizeGame();
+  const shadowChanged=(old.shadow>0)!==(g.shadow>0)||old.shadow!==g.shadow;
+  if(shadowChanged){
+    renderer.shadowMap.enabled=g.shadow>0;sun.castShadow=g.shadow>0;
+    if(g.shadow>0){sun.shadow.mapSize.set(g.shadow,g.shadow);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}
+    scene.traverse(o=>{const m=o.material;if(m)(Array.isArray(m)?m:[m]).forEach(x=>x.needsUpdate=true)});
+  }
+  police.setSpotlight(g.spot);
+}
+function renderGfx(){
+  document.querySelectorAll('[data-gfx]').forEach(b=>b.classList.toggle('active',b.dataset.gfx===gfxSetting));
+  $('gfxHint').textContent=(gfxSetting==='auto'?'Automatisch – aktuell ':'Feste Stufe: ')+GFX[gfxLevel].name+(GFX[gfxLevel].aa?'':' · ohne Kantenglättung')+'. Kantenglättung ändert sich erst nach Neustart.';
+  $('fpsToggle').textContent='FPS-ANZEIGE: '+(showFps?'AN':'AUS');
+  $('fps').classList.toggle('hidden',!showFps);
+}
+let showFps=!!db.get('showFps',false);
+document.querySelectorAll('[data-gfx]').forEach(b=>b.onclick=()=>{gfxSetting=b.dataset.gfx;db.set('gfx',gfxSetting);applyGfx(gfxSetting==='auto'?(db.get('gfxAuto','high')||'high'):gfxSetting);renderGfx()});
+$('fpsToggle').onclick=()=>{showFps=!showFps;db.set('showFps',showFps);renderGfx()};
+renderGfx();police.setSpotlight(GFX[gfxLevel].spot);
+/* FPS messen; im AUTO-Modus nach 4 s Fahrt einmalig eine Stufe senken, wenn unter 42 FPS */
+const fpsMeter={frames:0,time:0,value:60,raceTime:0,checked:false};
+function trackFps(dt){
+  fpsMeter.frames++;fpsMeter.time+=dt;
+  if(fpsMeter.time>=.5){fpsMeter.value=fpsMeter.frames/fpsMeter.time;fpsMeter.frames=0;fpsMeter.time=0;if(showFps)$('fps').textContent=Math.round(fpsMeter.value)+' FPS · '+GFX[gfxLevel].name;
+    if(playing&&gfxSetting==='auto'){fpsMeter.raceTime+=.5;
+      if(fpsMeter.raceTime>=4&&fpsMeter.raceTime<=12){fpsMeter.samples=(fpsMeter.samples||[]).concat(fpsMeter.value);}
+      if(fpsMeter.raceTime>12&&!fpsMeter.checked){fpsMeter.checked=true;const arr=(fpsMeter.samples||[]).sort((a,b)=>a-b),med=arr[Math.floor(arr.length/2)]||60;
+        if(med<42&&gfxLevel!=='low'){const next=gfxLevel==='high'?'mid':'low';db.set('gfxAuto',next);applyGfx(next);renderGfx();message('Grafik automatisch auf '+GFX[next].name+' gesenkt ('+Math.round(med)+' FPS)');}
+        fpsMeter.samples=[];fpsMeter.raceTime=0;fpsMeter.checked=false;}}}
+}
 $('tiltMode').onclick=()=>selectControl('tilt');
 $('touchMode').onclick=()=>selectControl('touch');
 $('calibrate').onclick=()=>{
@@ -1045,7 +1082,7 @@ function awardCredits(amount,label){
   db.set('missionState',missionState);
 }
 
-function animate(t){requestAnimationFrame(animate);let dt=Math.min((t-last)/1000,.04);last=t;if(playing){let boostOn=boost&&nitro>0;velocity=THREE.MathUtils.lerp(velocity,braking?Math.max(45,cars[chosen][3]*(105+getUpgrade(chosen,'brakes')*13)):boostOn?cars[chosen][3]*(280+getUpgrade(chosen,'engine')*5):cars[chosen][3]*(190+getUpgrade(chosen,'engine')*3),dt*(braking?3.8:1.3));if(boostOn)nitro=Math.max(0,nitro-(27-getUpgrade(chosen,'nitro')*2)*dt);/* Nitro lädt ausschließlich durch Near Misses und erfolgreiche Sprünge auf. */playerLaneX=THREE.MathUtils.clamp(playerLaneX+steer*dt*(9+getUpgrade(chosen,'handling')*.45),-5.6,5.6);player.position.x=curveX(player.position.z)+playerLaneX;jumpCooldown=Math.max(0,jumpCooldown-dt);if(jumpHeight>0||jumpVelocity>0){jumpVelocity-=48*dt;jumpHeight+=jumpVelocity*dt;if(jumpHeight<=0){jumpHeight=0;jumpVelocity=0;jumpTargets=0;sfx.land()}}player.position.y=jumpHeight;player.rotation.z=THREE.MathUtils.lerp(player.rotation.z,-steer*.09,dt*5);let move=velocity/3.6*dt;spinVehicleWheels(player,move);survivalTime+=dt;spawn+=dt;coinTimer+=dt;score+=move*.6;
+function animate(t){requestAnimationFrame(animate);trackFps(Math.min((t-last)/1000,.25));let dt=Math.min((t-last)/1000,.04);last=t;if(playing){let boostOn=boost&&nitro>0;velocity=THREE.MathUtils.lerp(velocity,braking?Math.max(45,cars[chosen][3]*(105+getUpgrade(chosen,'brakes')*13)):boostOn?cars[chosen][3]*(280+getUpgrade(chosen,'engine')*5):cars[chosen][3]*(190+getUpgrade(chosen,'engine')*3),dt*(braking?3.8:1.3));if(boostOn)nitro=Math.max(0,nitro-(27-getUpgrade(chosen,'nitro')*2)*dt);/* Nitro lädt ausschließlich durch Near Misses und erfolgreiche Sprünge auf. */playerLaneX=THREE.MathUtils.clamp(playerLaneX+steer*dt*(9+getUpgrade(chosen,'handling')*.45),-5.6,5.6);player.position.x=curveX(player.position.z)+playerLaneX;jumpCooldown=Math.max(0,jumpCooldown-dt);if(jumpHeight>0||jumpVelocity>0){jumpVelocity-=48*dt;jumpHeight+=jumpVelocity*dt;if(jumpHeight<=0){jumpHeight=0;jumpVelocity=0;jumpTargets=0;sfx.land()}}player.position.y=jumpHeight;player.rotation.z=THREE.MathUtils.lerp(player.rotation.z,-steer*.09,dt*5);let move=velocity/3.6*dt;spinVehicleWheels(player,move);survivalTime+=dt;spawn+=dt;coinTimer+=dt;score+=move*.6;
 missionState.distance+=move;db.set('missionState',missionState);
 if(comboTimer>0){comboTimer-=dt;if(comboTimer<=0){comboCount=0;combo=1;}}
 dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.position.x=curveX(o.position.z)+o.userData.offset});roadProps.forEach(o=>{o.position.z+=move;if(o.position.z>28)o.position.z-=665});if(coastEnvironment)scrollCoast(coastEnvironment,move);if(worldEnvironment)scrollWorld(worldEnvironment,move);traffic.forEach((v,i)=>{
@@ -1078,4 +1115,4 @@ if(lateralGap>=2.3&&lateralGap<3.8&&longitudinalGap<3.0&&!v.userData.nearMiss){
   awardCredits(150,'NEAR MISS +150');
 }
 if(lateralGap<2.3&&longitudinalGap<3.0){if(jumpHeight>1.65&&!v.userData.jumped&&jumpTargets<1){v.userData.jumped=true;jumpTargets++;chargeNitro(22);awardCredits(300,'AIR PASS +300');continue;}if(jumpHeight>1.65&&v.userData.jumped)continue;sfx.crash();playing=false;best=Math.max(best,Math.floor(score));db.set('best',best);$('best').textContent=best;$('menu').classList.remove('hidden');$('menu').querySelector('h1').innerHTML='RACE<br><em>OVER.</em>';$('menu').querySelector('p').textContent='Score: '+Math.floor(score);$('start').textContent='NOCHMAL FAHREN';break}}$('score').textContent=Math.floor(score);$('speed').textContent=Math.floor(velocity);nitroDisplay=THREE.MathUtils.lerp(nitroDisplay,nitro,1-Math.exp(-4.5*dt));if(Math.abs(nitroDisplay-nitro)<.08)nitroDisplay=nitro;$('nitrobar').style.width=nitroDisplay+'%'}if(!playing){player.rotation.y=Math.sin(t*.00042)*.075;}/* Verfolgungs-Kamera: bei Polizei in der Nähe höher, weiter zurück, steiler und weiter (zeigt die Cops hinter dem Auto). Ohne Polizei exakt die alte Kamera. */const camF=police.cameraFocus,camE=camF*camF*(3-2*camF);camera.fov=THREE.MathUtils.lerp(camera.fov,(playing&&boost&&nitro>0?67:58)+camE*6,dt*2.8);camera.updateProjectionMatrix();camera.position.x=THREE.MathUtils.lerp(camera.position.x,curveX(5)+playerLaneX*.25,dt*2.5);camera.position.y=8.4+camE*4.1;camera.position.z=18+camE*5;camera.lookAt(curveX(-17)+playerLaneX*.16,1.15-camE*1.15,-17+camE*11);updateNitroFlames(player,playing&&boost&&nitro>0,dt,t/1000);updateEngine({speed:velocity,topSpeed:cars[chosen][3]*(280+getUpgrade(chosen,'engine')*5),boost:playing&&boost&&nitro>0,running:playing,electric:chosen===5,character:.85+(chosen%4)*.08});{const pr=police.update(dt,{camera,playing,velocity,boostOn:playing&&boost&&nitro>0,playerLaneX,jumpHeight,traffic,cruise:cars[chosen][3]*(190+getUpgrade(chosen,'engine')*3),time:t/1000});if(pr)endRun(pr.title,pr.text);}renderer.render(scene,camera)}
-requestAnimationFrame(animate);function resizeGame(){const w=window.innerWidth,h=window.innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.domElement.style.width='100vw';renderer.domElement.style.height='100vh'}addEventListener('resize',resizeGame);resizeGame();$('carname').textContent=cars[chosen][0];
+requestAnimationFrame(animate);function resizeGame(){const w=window.innerWidth,h=window.innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);renderer.setPixelRatio(gfxPR());renderer.domElement.style.width='100vw';renderer.domElement.style.height='100vh'}addEventListener('resize',resizeGame);resizeGame();$('carname').textContent=cars[chosen][0];

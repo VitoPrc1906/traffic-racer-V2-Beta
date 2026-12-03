@@ -214,3 +214,10 @@ header #mute{margin-left:0;font-size:15px}
 #copRadar{position:fixed;left:0;right:0;bottom:150px;height:0;pointer-events:none}
 #copRadar i{position:absolute;transform:translateX(-50%);opacity:0;font:800 15px 'Barlow Condensed';font-style:normal;letter-spacing:1px;padding:4px 9px;border-radius:7px;background:#12070dd9;border:1px solid #ff3b4a88;color:#fff;transition:opacity .25s;white-space:nowrap}
 #copRadar i.near{animation:policeFlash .5s steps(1) infinite;border-color:#4d7bff}
+
+/* GRAFIK-EINSTELLUNGEN + FPS */
+.gfx-options{display:grid!important;grid-template-columns:repeat(4,1fr);gap:8px!important;margin:12px 0 6px!important}
+.gfx-options button{padding:11px 4px;font-size:10px}
+.hint-small{font-size:10px!important;margin:4px 0 8px}
+.settings{max-height:calc(100vh - 30px);overflow-y:auto}
+#fps{position:fixed;right:12px;bottom:8px;font:700 11px Inter;color:#d9ff3f;background:#000a;padding:3px 7px;border-radius:5px;pointer-events:none;z-index:9}

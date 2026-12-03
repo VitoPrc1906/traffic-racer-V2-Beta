@@ -431,9 +431,11 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     return null;
   }
 
+  let spotEnabled = true;
+  function setSpotlight(on) { spotEnabled = !!on; spot.visible = spotEnabled; }
   function allowTrafficSpawn() { return !blocks.some(b => !b.passed && b.z > -235); }
   function stop() { active = false; siren.silence(); }
   function onVisibility(hidden) { if (hidden) siren.suspend(); else siren.unlock(); }
 
-  return { reset, notify, update, allowTrafficSpawn, stop, onVisibility, get stars() { return stars(); }, get cameraFocus() { return camFocus; }, get heat() { return heat; }, _debug: { spawnRoadblock: () => spawnRoadblock(), get cops() { return cops; }, get blocks() { return blocks; }, get bust() { return bust; }, get escape() { return escape; }, heli, spot } };
+  return { setSpotlight, reset, notify, update, allowTrafficSpawn, stop, onVisibility, get stars() { return stars(); }, get cameraFocus() { return camFocus; }, get heat() { return heat; }, _debug: { spawnRoadblock: () => spawnRoadblock(), get cops() { return cops; }, get blocks() { return blocks; }, get bust() { return bust; }, get escape() { return escape; }, heli, spot } };
 }

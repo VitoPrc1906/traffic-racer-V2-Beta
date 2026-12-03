@@ -1,2 +1,7 @@
 node_modules/
 dist/
+
+# lokale Sicherungskopien nie committen
+*.backup*
+*.before-*
+traffic-racer-backup-*.tar.gz
