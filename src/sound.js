@@ -78,6 +78,9 @@ function buildEngine() {
   o1.connect(g1); o2.connect(g2); o3.connect(g3); g1.connect(comb); g2.connect(comb); g3.connect(comb);
   comb.connect(shaper); shaper.connect(lp);
   const iceGain = ctx.createGain(); iceGain.gain.value = 1; lp.connect(iceGain); iceGain.connect(out);
+  // Turbo-Pfeifen (nur Autos mit Turbo)
+  const tb = ctx.createOscillator(); tb.type = 'sine';
+  const tbg = ctx.createGain(); tbg.gain.value = 0; tb.connect(tbg); tbg.connect(out);
   // Elektro: zwei Sinus-Töne (Motor-Surren) + leises Inverter-Pfeifen
   const e1 = ctx.createOscillator(); e1.type = 'sine';
   const e2 = ctx.createOscillator(); e2.type = 'triangle';
@@ -93,16 +96,42 @@ function buildEngine() {
   const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.Q.value = 1.4; nf.frequency.value = 900;
   const ng = ctx.createGain(); ng.gain.value = 0;
   nitro.connect(nf); nf.connect(ng); ng.connect(master);
-  [o1, o2, o3, e1, e2, wind, nitro].forEach(n => n.start());
-  engine = { out, lp, o1, o2, o3, iceGain, e1, e2, eg, wg, wf, ng, nf, gear: 1, rpm: 900, electric: false, lastBoost: false };
+  [o1, o2, o3, e1, e2, wind, nitro, tb].forEach(n => n.start());
+  engine = { shaper, g1, g2, g3, tb, tbg, profileKey: '', out, lp, o1, o2, o3, iceGain, e1, e2, eg, wg, wf, ng, nf, gear: 1, rpm: 900, electric: false, lastBoost: false };
   return engine;
 }
 
 // Jeden Frame: speed in km/h, topSpeed = Höchstgeschwindigkeit des Autos, boost = Nitro aktiv, running = Rennen läuft
-export function updateEngine({ speed, topSpeed, boost, running, electric, character = 1 }) {
+// Motor-Charakter je Auto. pitch: Tonhöhe, sub: Bass-Anteil, bright: Filter, grit: Verzerrung, turbo: Pfeifen, pops: Fehlzündungen, smooth: weniger Rauheit
+export const ENGINE_PROFILES = [
+  { pitch: 1.0,  sub: .35, bright: 1.15, grit: 2.4, turbo: .5, pops: 1.0, smooth: 0 },  // HYPERCAR (Biturbo-V8)
+  { pitch: 1.32, sub: .2,  bright: 1.2,  grit: 2.0, turbo: 0,  pops: .7,  smooth: 0 },  // TRACK DAY (Hochdrehzahl-4-Zylinder)
+  { pitch: 1.12, sub: .28, bright: 1.25, grit: 2.2, turbo: 0,  pops: .8,  smooth: .2 }, // MID ENGINE (Boxer-6)
+  { pitch: .95,  sub: .3,  bright: 1.0,  grit: 2.6, turbo: .9, pops: 1.2, smooth: 0 },  // WIDEBODY (Reihen-6 Turbo)
+  { pitch: .68,  sub: .6,  bright: .75,  grit: 3.4, turbo: 0,  pops: 1.4, smooth: 0 },  // CLASSIC V8 (Blubbern)
+  { pitch: 1.0,  sub: 0,   bright: 1,    grit: 1,   turbo: 0,  pops: 0,   smooth: 1 },  // ELECTRIC
+  { pitch: 1.52, sub: .18, bright: 1.35, grit: 1.6, turbo: 0,  pops: .5,  smooth: .6 }, // V12 GRAND (glatt, hoch)
+  { pitch: 1.16, sub: .26, bright: 1.25, grit: 2.1, turbo: 0,  pops: .8,  smooth: .3 }, // TARGA (Boxer-6)
+  { pitch: 1.22, sub: .25, bright: 1.05, grit: 3.0, turbo: 1,  pops: 1.8, smooth: 0 },  // RALLY (4-Zylinder Turbo, Anti-Lag)
+  { pitch: .84,  sub: .45, bright: .95,  grit: 2.8, turbo: .4, pops: 1.0, smooth: 0 },  // SUPER SALOON (V8)
+  { pitch: .62,  sub: .7,  bright: .85,  grit: 3.8, turbo: .7, pops: 2.0, smooth: 0 },  // DRAG COUPE (großer V8, Kompressor)
+  { pitch: 1.38, sub: .15, bright: 1.1,  grit: 2.3, turbo: .6, pops: .9,  smooth: 0 }   // POCKET ROCKET (3-Zylinder Turbo)
+];
+let popScale = 1;
+function applyProfile(e, p, key) {
+  if (e.profileKey === key) return;
+  e.profileKey = key;
+  const curve = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * p.grit); } e.shaper.curve = curve;
+  e.g2.gain.value = p.sub; e.g3.gain.value = .25 * (1 - p.smooth * .7); e.g1.gain.value = .5;
+  popScale = p.pops;
+}
+
+export function updateEngine({ speed, topSpeed, boost, running, electric, character = 1, profile = null, profileKey = '' }) {
   if (!ctx) return;
   const e = buildEngine(); if (!e) return;
   const t = now();
+  const P = profile || { pitch: character, sub: .35, bright: 1, grit: 2.4, turbo: 0, pops: 1, smooth: 0 };
+  applyProfile(e, P, profileKey || JSON.stringify(P));
   e.electric = electric;
   const r = Math.max(0, Math.min(1.05, speed / Math.max(1, topSpeed)));
   // Gang bestimmen (mit Hysterese)
@@ -115,11 +144,13 @@ export function updateEngine({ speed, topSpeed, boost, running, electric, charac
   const load = running ? (boost ? 1 : .75) : .35;
   if (!electric) {
     // Zündfrequenz eines 8-Zylinders: rpm/60 * 4; Grundton eine Oktave tiefer für Bass
-    const f = e.rpm / 60 * 4 * .5 * character;
+    const f = e.rpm / 60 * 4 * .5 * P.pitch;
     e.o1.frequency.setTargetAtTime(f, t, .03);
     e.o2.frequency.setTargetAtTime(f * .5, t, .03);
     e.o3.frequency.setTargetAtTime(f * 1.505, t, .03);
-    e.lp.frequency.setTargetAtTime(300 + e.rpm * .32 * (boost ? 1.4 : 1), t, .05);
+    e.lp.frequency.setTargetAtTime((300 + e.rpm * .32 * (boost ? 1.4 : 1)) * P.bright, t, .05);
+    e.tb.frequency.setTargetAtTime(1800 + e.rpm * .45, t, .05);
+    e.tbg.gain.setTargetAtTime(running ? P.turbo * .05 * (boost ? 1 : .45) * Math.min(1, e.rpm / 5000) : 0, t, .12);
     e.iceGain.gain.setTargetAtTime(1, t, .1);
     e.eg.gain.setTargetAtTime(0, t, .1);
   } else {
@@ -128,6 +159,7 @@ export function updateEngine({ speed, topSpeed, boost, running, electric, charac
     e.e2.frequency.setTargetAtTime(f * 2.02 + 900, t, .05);
     e.iceGain.gain.setTargetAtTime(0, t, .1);
     e.eg.gain.setTargetAtTime(.5, t, .1);
+    e.tbg.gain.setTargetAtTime(0, t, .1);
   }
   e.out.gain.setTargetAtTime(running ? .11 * load + .02 : 0, t, running ? .08 : .35);
   e.wg.gain.setTargetAtTime(running ? Math.min(.16, r * r * .2) : 0, t, .2);
@@ -143,8 +175,9 @@ function shiftPop(boost) {
   if (!engine) return;
   const t = now();
   engine.out.gain.setValueAtTime(engine.out.gain.value * .35, t);
-  noise(.07, boost ? .5 : .22, { type: 'lowpass', f0: 1800, f1: 300, q: .8, delay: .02 });
-  if (boost) noise(.06, .35, { type: 'lowpass', f0: 1500, f1: 250, delay: .11 });
+  if (popScale <= 0) return;
+  noise(.07, Math.min(.8, (boost ? .5 : .22) * popScale), { type: 'lowpass', f0: 1800, f1: 300, q: .8, delay: .02 });
+  if (boost || popScale > 1.5) noise(.06, Math.min(.6, .35 * popScale), { type: 'lowpass', f0: 1500, f1: 250, delay: .11 });
 }
 function nitroKick(electric) {
   if (electric) { tone('sine', 300, 2400, .45, .18); noise(.5, .18, { f0: 1200, f1: 5000, q: 2 }); return; }
@@ -182,3 +215,67 @@ export const sfx = {
   starUp() { tone('sawtooth', 440, 880, .25, .1); }
 };
 export function _engineState() { return engine && { gear: engine.gear, rpm: engine.rpm, freq: engine.o1.frequency.value }; }
+
+// ---------- MUSIK: erzeugter Synthwave-Loop (eigene Akkordfolge, keine fremden Melodien) ----------
+// Stufen: 0 = Menü (Flächen + Arpeggio leise), 1 = Rennen (+ Drums + Bass), 2 = Verfolgung ab 3 Sternen (+ schnellere Hi-Hats, offener Filter)
+const BPM = 112, STEP = 60 / BPM / 4;                         // 16tel
+const CHORDS = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];   // Am – F – C – G (MIDI)
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+let music = null, musicOn = true, musicLevel = 0, musicTimer = null;
+function buildMusic() {
+  if (music || !ensure()) return music;
+  const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(master);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400; lp.Q.value = .7; lp.connect(bus);
+  music = { bus, lp, step: 0, next: 0 };
+  return music;
+}
+function mNote(type, f, t, dur, vol, dest, { attack = .01, detune = 0 } = {}) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.value = f; o.detune.value = detune;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + attack + dur);
+  o.connect(g); g.connect(dest); o.start(t); o.stop(t + attack + dur + .05);
+}
+function mNoise(t, dur, vol, type, freq, dest) {
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f); f.connect(g); g.connect(dest); s.start(t, Math.random()); s.stop(t + dur + .02);
+}
+function scheduleStep(i, t) {
+  const m = music, bar = Math.floor(i / 16) % 4, s = i % 16, chord = CHORDS[bar];
+  // Flächen: am Taktanfang, zwei verstimmte Sägezähne je Akkordton
+  if (s === 0) for (const n of chord) { mNote('sawtooth', midi(n), t, STEP * 15, .035, m.lp, { attack: .25, detune: -8 }); mNote('sawtooth', midi(n), t, STEP * 15, .035, m.lp, { attack: .25, detune: 8 }); }
+  // Arpeggio: 16tel über die Akkordtöne + Oktave
+  const arp = [0, 1, 2, 1, 0, 2, 1, 2][s % 8], oct = s >= 8 ? 12 : 0;
+  mNote('square', midi(chord[arp] + 12 + oct), t, STEP * .8, musicLevel ? .03 : .02, m.lp);
+  if (musicLevel >= 1) {
+    // Bass: Achtel auf dem Grundton
+    if (s % 2 === 0) mNote('sawtooth', midi(chord[0] - 24), t, STEP * 1.6, .11, m.lp, { attack: .005 });
+    // Drums: Kick auf 1/5/9/13, Snare auf 5/13, Hi-Hats
+    if (s % 4 === 0) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .14); g.gain.setValueAtTime(.45, t); g.gain.exponentialRampToValueAtTime(0.0001, t + .3); o.connect(g); g.connect(m.bus); o.start(t); o.stop(t + .32); }
+    if (s === 4 || s === 12) mNoise(t, .18, .22, 'bandpass', 1800, m.bus);
+    if (s % 2 === 1 || (musicLevel >= 2)) mNoise(t, .04, musicLevel >= 2 ? .07 : .05, 'highpass', 7000, m.bus);
+  }
+}
+function musicTick() {
+  if (!music || !ctx) return;
+  while (music.next < ctx.currentTime + .12) {
+    if (music.next < ctx.currentTime - .05) music.next = ctx.currentTime + .02;    // nach Pause/Hintergrund neu einsetzen
+    scheduleStep(music.step++, music.next);
+    music.next += STEP;
+  }
+}
+export function startMusic() {
+  if (!buildMusic()) return;
+  if (!musicTimer) { music.next = ctx.currentTime + .05; musicTimer = setInterval(musicTick, 25); }
+  setMusicLevel(musicLevel);
+}
+export function setMusicLevel(level) {
+  musicLevel = level;
+  if (!music) return;
+  const t = now();
+  music.bus.gain.setTargetAtTime(musicOn ? [.32, .42, .48][level] : 0, t, .4);
+  music.lp.frequency.setTargetAtTime([1100, 2200, 4200][level], t, .6);
+}
+export function setMusicEnabled(on) { musicOn = !!on; if (music) setMusicLevel(musicLevel); }
+export function _musicTick() { musicTick(); }
