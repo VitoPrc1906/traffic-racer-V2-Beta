@@ -8,7 +8,7 @@ export const MODES = {
   classic:  { name: 'KLASSIK',        btn: 'KLASSIK',     short: 'Endlos fahren, Rekord jagen',                                  scoreMult: 1 },
   time:     { name: 'ZEITRENNEN',     btn: 'ZEIT',        short: 'Checkpoints alle 1,5 km bringen Zeit',                         scoreMult: 1.2 },
   pursuit:  { name: 'POLIZEI-FLUCHT', btn: 'POLIZEI',     short: 'Start mit ★★★ – überlebe so lange du kannst',                  scoreMult: 1.5 },
-  oncoming: { name: 'GEGENVERKEHR',   btn: 'GEGEN&shy;VERKEHR', short: 'Viel Gegenverkehr, doppelte Punkte',                    scoreMult: 2 },
+  oncoming: { name: 'GEGENVERKEHR',   btn: 'GEGEN&shy;VERKEHR', short: 'Viel Gegenverkehr, doppelte Punkte',                    scoreMult: 2, hidden: true },   // alter Modus: ersetzt durch die Verkehrsrichtung (nur noch für alte Bestenlisten)
   nearmiss: { name: 'NEAR-MISS-JAGD', btn: 'NEAR MISS',   short: 'Nur knappe Vorbeifahrten zählen – jede bringt Zeit, die Kette multipliziert', scoreMult: 1, distScore: 0 },
   sprint:   { name: '5-KM-SPRINT',    btn: 'SPRINT',      short: '5 km so schnell wie möglich · Gold unter 1:20, Silber 1:35, Bronze 1:55', scoreMult: 1, distScore: 0 },
   rush:     { name: 'RUSH',           btn: 'RUSH',        short: 'Tempo und Verkehr steigen immer weiter – keine Bremse, ein Leben', scoreMult: 1.5 },
@@ -55,7 +55,7 @@ const ACHIEVEMENTS = [
   ['air5',        'Flieger',            '5 Air Passes in einem Rennen'],
   ['cp10',        'Zeitjäger',          '10 Checkpoints in einem Zeitrennen'],
   ['pursuit90',   'Unaufhaltsam',       'Überlebe 90 s in Polizei-Flucht'],
-  ['ghost',       'Geisterfahrer',      '20.000 Punkte im Gegenverkehr'],
+  ['ghost',       'Geisterfahrer',      '20.000 Punkte mit Gegenverkehr'],
   ['challenge3',  'Challenge-Profi',    'Alle 3 Challenges in einem Rennen'],
   ['score50k',    'Rekordjäger',        '50.000 Punkte in einem Rennen'],
   ['chain10',     'Kettenreaktion',     'Near-Miss-Kette ×10 in der Near-Miss-Jagd'],
@@ -69,6 +69,10 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 
 export function createRunSystem({ db, award, message, sfx, addScore, carNames = [] }) {
   let mode = MODES[db.get('mode', 'classic')] ? db.get('mode', 'classic') : 'classic';
+  // Verkehrsrichtung (gilt für alle Modi): 'same' = fährt mit dir, 'oncoming' = kommt dir entgegen (Punkte ×1,5)
+  let trafficDir = db.get('trafficDir', 'same') === 'oncoming' ? 'oncoming' : 'same';
+  if (mode === 'oncoming') { mode = 'classic'; trafficDir = 'oncoming'; db.set('mode', mode); db.set('trafficDir', trafficDir); }   // alter Modus -> neue Einstellung
+  const dirFor = m => m === 'daily' ? 'same' : trafficDir;           // Tages-Challenge ist für alle gleich
   let lifetime = Object.assign({ runs: 0, nearMisses: 0, coins: 0, distance: 0 }, db.get('lifetime', {}));
   let unlocked = db.get('achievements', {});
   let run = null;
@@ -82,7 +86,7 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
 
   function start() {
     run = {
-      mode, time: 0, distance: 0, topSpeed: 0, nearMisses: 0, overtakes: 0, coins: 0, air: 0, maxStars: 0, escapes: 0, roadblocks: 0,
+      mode, traffic: dirFor(mode), time: 0, distance: 0, topSpeed: 0, nearMisses: 0, overtakes: 0, coins: 0, air: 0, maxStars: 0, escapes: 0, roadblocks: 0,
       interceptorDodges: 0, credits: 0, checkpoints: 0, timeLeft: mode === 'time' ? TIME_START : null, nextCheckpoint: CHECKPOINT_M,
       challenges: newChallenges(), burst: [], speedRun: 0, noBrake: 0, newAchievements: [], over: false,
       chain: 0, chainT: 99, bestChain: 0, sprintTime: null, daily: mode === 'daily' ? dailyFor(todayKey(), carNames.length || 12) : null, dailyDone: false
@@ -212,7 +216,7 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
     lifetime.runs++; db.set('lifetime', lifetime);
     unlock('first_run');
     if (score >= 50000) unlock('score50k');
-    if (run.mode === 'oncoming' && score >= 20000) unlock('ghost');
+    if ((run.mode === 'oncoming' || run.traffic === 'oncoming') && score >= 20000) unlock('ghost');
     score = finalScore(score);
     const board = db.get('leaderboard', {});
     let list = board[run.mode] || [], rank = 0;
@@ -227,7 +231,7 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
     hideHud();
     const f = n => Math.round(n).toLocaleString('de-DE');
     const stat = (k, v) => `<div><small>${k}</small><b>${v}</b></div>`;
-    return `<div class="res-mode">${MODES[run.mode].name}${rank && rank <= 10 ? ` · PLATZ ${rank} DER BESTENLISTE` : ''}</div>
+    return `<div class="res-mode">${MODES[run.mode].name}${run.traffic === 'oncoming' ? ' · GEGENVERKEHR' : ''}${rank && rank <= 10 ? ` · PLATZ ${rank} DER BESTENLISTE` : ''}</div>
       <div class="res-grid">${stat('DISTANZ', (run.distance / 1000).toFixed(2) + ' km')}${stat('TOP SPEED', f(run.topSpeed) + ' km/h')}${stat('ZEIT', f(run.time) + ' s')}
       ${stat('NEAR MISSES', run.nearMisses)}${stat('ÜBERHOLT', run.overtakes)}${stat('AIR PASSES', run.air)}
       ${stat('COINS', run.coins)}${stat('FAHNDUNG', run.maxStars ? '★'.repeat(run.maxStars) : '–')}${stat('CREDITS', '+' + f(run.credits))}
@@ -260,14 +264,23 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
   function renderModes() {
     if (typeof document === 'undefined') return;
     // Knöpfe für alle Modi erzeugen (die Menü-Vorlage hat nur die ersten vier)
-    const box = document.querySelector('[data-mode]')?.parentElement;
-    if (box && box.children.length !== Object.keys(MODES).length) {
-      box.innerHTML = Object.entries(MODES).map(([k, m]) => `<button data-mode="${k}">${m.btn}</button>`).join('');
+    const box = document.querySelector('[data-mode]')?.parentElement, shown = Object.entries(MODES).filter(([, m]) => !m.hidden);
+    if (box && box.children.length !== shown.length) {
+      box.innerHTML = shown.map(([k, m]) => `<button data-mode="${k}">${m.btn}</button>`).join('');
       box.classList.add('modes-8');
     }
     document.querySelectorAll('[data-mode]').forEach(b => { b.onclick = () => setMode(b.dataset.mode); b.classList.toggle('active', b.dataset.mode === mode); });
     const hint = q('modeHint'); if (hint) hint.textContent = mode === 'daily' ? dailyText() : MODES[mode].short;
+    renderTraffic();
   }
+  function renderTraffic() {
+    if (typeof document === 'undefined') return;
+    const d = dirFor(mode);
+    document.querySelectorAll('[data-traffic]').forEach(b => { b.onclick = () => setTraffic(b.dataset.traffic); b.classList.toggle('active', b.dataset.traffic === d); b.disabled = mode === 'daily'; });
+    const h = q('trafficHint');
+    if (h) h.textContent = mode === 'daily' ? 'Tages-Challenge: Verkehr fährt immer in deine Richtung' : d === 'oncoming' ? 'Alle Autos kommen dir entgegen · Punkte ×1,5' : 'Der Verkehr fährt in deine Richtung – überholen!';
+  }
+  function setTraffic(d) { if (d !== 'same' && d !== 'oncoming') return; trafficDir = d; db.set('trafficDir', d); renderTraffic(); }
   function dailyText() {
     const d = dailyFor(todayKey(), carNames.length || 12), done = db.get('dailyDone', '') === d.key;
     return `Heute: ${carNames[d.car] || 'Auto ' + (d.car + 1)} (Serie) · ${WEATHER_NAMES[d.weather]} · Ziel: ${d.text} · ${done ? '✓ heute geschafft' : '+' + DAILY_REWARD.toLocaleString('de-DE') + ' CR'}`;
@@ -280,14 +293,15 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
     const el = q('trophyList'); if (!el) return;
     const board = db.get('leaderboard', {});
     const rows = k => (board[k] || []).filter(e => k !== 'daily' || e.date === todayKey()).slice(0, 5);
-    el.innerHTML = `<h3>BESTENLISTE</h3><div class="lb">${Object.entries(MODES).map(([k, m]) => `<div><b>${m.name}${k === 'daily' ? ' (HEUTE)' : ''}</b>${rows(k).map((e, i) => `<span>${i + 1}. ${e.time ? fmtTime(e.time) : e.score.toLocaleString('de-DE')} <small>${e.km} km · ${e.date}</small></span>`).join('') || '<span><small>noch keine Fahrt</small></span>'}</div>`).join('')}</div>
+    el.innerHTML = `<h3>BESTENLISTE</h3><div class="lb">${Object.entries(MODES).filter(([k, m]) => !m.hidden || rows(k).length).map(([k, m]) => `<div><b>${m.name}${k === 'daily' ? ' (HEUTE)' : ''}</b>${rows(k).map((e, i) => `<span>${i + 1}. ${e.time ? fmtTime(e.time) : e.score.toLocaleString('de-DE')} <small>${e.km} km · ${e.date}</small></span>`).join('') || '<span><small>noch keine Fahrt</small></span>'}</div>`).join('')}</div>
       <h3>ERFOLGE ${Object.keys(unlocked).length}/${ACHIEVEMENTS.length}</h3><div class="ach">${ACHIEVEMENTS.map(([id, n, d]) => `<div class="${unlocked[id] ? 'on' : ''}"><b>${unlocked[id] ? '🏆' : '🔒'} ${n}</b><small>${d}</small></div>`).join('')}</div>
       <p class="hint-small">Gesamt: ${(lifetime.distance / 1000).toFixed(1)} km · ${lifetime.runs} Rennen · ${lifetime.nearMisses} Near Misses · ${lifetime.coins} Coins</p>`;
   }
 
   return {
-    start, event, tick, finish, setMode, renderModes, renderTrophies, finalScore,
-    get mode() { return mode; }, get scoreMult() { return MODES[mode].scoreMult; }, get active() { return !!run && !run.over; },
+    start, event, tick, finish, setMode, setTraffic, renderModes, renderTrophies, finalScore,
+    get mode() { return mode; }, get trafficDir() { return run && !run.over ? run.traffic : dirFor(mode); },
+    get scoreMult() { return MODES[mode].scoreMult * ((run && !run.over ? run.traffic : dirFor(mode)) === 'oncoming' ? 1.5 : 1); }, get active() { return !!run && !run.over; },
     // Strecken-Punkte (0 bei Near-Miss-Jagd und Sprint)
     get distScore() { return MODES[mode].distScore ?? 1; },
     // RUSH: Tempo-Faktor steigt ohne Ende (null = normaler sanfter Start), Verkehr wird dichter, keine Bremse

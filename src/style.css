@@ -528,3 +528,9 @@ body.ctl-tilt .controls{justify-content:space-between!important}
 @media (max-width:760px){@keyframes srSlideIn{from{transform:translateY(80px);opacity:0}to{transform:none;opacity:1}}}
 .showroom.garage-select .sr-bottom{bottom:calc(env(safe-area-inset-bottom) + 18px)!important}
 .showroom.garage-select .sr-action{background:linear-gradient(100deg,#eaff72,#c5f22c)}
+
+/* Verkehrsrichtung (im Block DEIN RENNEN) */
+.modes.traffic{grid-template-columns:1fr 1fr;margin:8px 0 0!important}
+.modes.traffic button{font-size:10px;letter-spacing:.06em}
+.modes.traffic button:disabled{opacity:.45}
+.traffic-hint{margin:6px 0 0;font-size:10px;letter-spacing:.04em;opacity:.7}

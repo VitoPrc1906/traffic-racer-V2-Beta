@@ -878,7 +878,8 @@ async function addTraffic(){
     v.scale.multiplyScalar(.88+Math.random()*.10);
     v.rotation.y+=Math.PI;
     const roll=Math.random();
-    const behavior=roll<(runSys.mode==='oncoming'?.55:0)?'oncoming'/* Geisterfahrer nur im Modus GEGENVERKEHR */:roll<.42?'lane-changer':roll<.67?'blocker':'cruiser';
+    const behavior=runSys.trafficDir==='oncoming'?'oncoming'/* Verkehrsrichtung GEGENVERKEHR: alle Autos kommen entgegen */:roll<.42?'lane-changer':roll<.67?'blocker':'cruiser';
+    v.userData.laneChanger=behavior!=='oncoming'||Math.random()<.3;/* nur ein Teil des Gegenverkehrs wechselt die Spur */
     v.userData.lane=lane;
     v.userData.targetLane=lane;
     v.userData.behavior=behavior;
@@ -1139,7 +1140,7 @@ dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.pos
   v.userData.aiTimer-=dt;
   if(v.userData.aiTimer<=0){
     v.userData.aiTimer=2.2+Math.random()*3.2;
-    if(v.userData.behavior==='lane-changer'||v.userData.behavior==='oncoming'){
+    if(v.userData.behavior==='lane-changer'||(v.userData.behavior==='oncoming'&&v.userData.laneChanger&&v.position.z<player.position.z-70)/* Gegenverkehr wechselt nicht mehr kurz vor dir */){
       const choices=[-4.8,0,4.8].filter(l=>l!==v.userData.lane);
       const candidate=choices[Math.floor(Math.random()*choices.length)];
       const blocked=traffic.some(other=>other!==v&&Math.abs(other.position.z-v.position.z)<17&&Math.abs(other.userData.lane-candidate)<.5);
