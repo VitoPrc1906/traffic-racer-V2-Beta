@@ -27,7 +27,23 @@ export const RIMS = [
   { name: 'NEON',         color: 0x39ff88, rough: .3,  metal: .3,  price: 4000, glow: true }
 ];
 
+// OPTISCHES TUNING: [Name, Preis] je Stufe (Index 0 = Serie, kostenlos)
+export const OPTICS = {
+  spoiler: { label: 'SPOILER',        items: [['SERIE', 0], ['LIPPE', 800], ['GT-FLÜGEL', 2500], ['DRAG-FLÜGEL', 3500]] },
+  lower:   { label: 'TIEFERLEGUNG',   items: [['SERIE', 0], ['-4 CM', 600], ['-7 CM', 1200]] },
+  neon:    { label: 'UNTERBODEN-NEON', items: [['AUS', 0], ['CYAN', 1500], ['MAGENTA', 1500], ['GIFTGRÜN', 1500], ['ROT', 1500], ['WEISS', 1500]] },
+  tint:    { label: 'SCHEIBENTÖNUNG', items: [['AUS', 0], ['LEICHT', 500], ['DUNKEL', 900], ['LIMO', 1200]] },
+  stripe:  { label: 'RENNSTREIFEN',   items: [['KEINE', 0], ['WEISS', 1000], ['SCHWARZ', 1000], ['ROT', 1000], ['GOLD', 1600]] },
+  caliper: { label: 'BREMSSÄTTEL',    items: [['SERIE', 0], ['ROT', 500], ['GELB', 500], ['BLAU', 500], ['GRÜN', 500]] }
+};
+const NEON_COLORS = [0, 0x19e6ff, 0xff2bd6, 0x8bff1a, 0xff2020, 0xffffff];
+const STRIPE_COLORS = [0, 0xf4f4f0, 0x0c0c0e, 0xc4121d, 0xd4a537];
+const CALIPER_COLORS = [0, 0xd01616, 0xffcc00, 0x1d5bff, 0x2fd14a];
+const TINT = [null, { c: .55, o: .72 }, { c: .3, o: .84 }, { c: .12, o: .94 }];
+
 const isPaint = m => /^paint/i.test(m?.name || '');
+const isGlass = m => /^glass$/i.test(m?.name || '');
+const isCaliper = m => /^caliper/i.test(m?.name || '');
 const isRim = m => /^alloy/i.test(m?.name || '');
 
 function restyle(o, test, def, cacheKey) {
@@ -37,24 +53,140 @@ function restyle(o, test, def, cacheKey) {
   const orig = o.userData[cacheKey];
   const next = orig.map(m => {
     if (!test(m)) return m;
-    if (!def.color) return m;                                            // ORIGINAL
+    if (!def.color && !def.stripe && !def.tint && !def.solid) return m;   // ORIGINAL
     const c = m.clone();
+    if (def.tint) { c.color = m.color.clone().multiplyScalar(def.tint.c); c.transparent = true; c.opacity = Math.max(m.opacity ?? 1, def.tint.o); c.needsUpdate = true; return c; }
+    if (def.solid) { c.color = new THREE.Color(def.solid); c.map = null; c.needsUpdate = true; return c; }
+    if (!def.color) { if (def.stripe) addStripe(c, o, def.stripe); return c; }
     c.color = new THREE.Color(def.color); c.roughness = def.rough; c.metalness = def.metal;
     if (c.map && def.color) c.map = null;                                // Farbtextur würde die neue Farbe einfärben
     if (def.glow) { c.emissive = new THREE.Color(def.color); c.emissiveIntensity = .9; }
+    if (def.stripe) addStripe(c, o, def.stripe);
     c.needsUpdate = true;
     return c;
   });
   o.material = Array.isArray(o.material) ? next : next[0];
 }
 
+// Doppelter Rennstreifen in Fahrzeuglängsrichtung, in Objekt-Koordinaten des Lack-Meshes (Breitenachse automatisch ermittelt)
+function addStripe(mat, mesh, color) {
+  const g = mesh.geometry; g.computeBoundingBox();
+  const bb = g.boundingBox, root = findStyleRoot(mesh);
+  // welche Geometrie-Achse zeigt in Fahrzeug-Querrichtung (x der Spielergruppe)?
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), m = new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
+  let axis = 0, best = -1;
+  ['x', 'y', 'z'].forEach((k, i) => { const d = new THREE.Vector3(i === 0, i === 1, i === 2).transformDirection(m); if (Math.abs(d.x) > best) { best = Math.abs(d.x); axis = i; } });
+  const lo = bb.min.getComponent(axis), hi = bb.max.getComponent(axis), center = (lo + hi) / 2, W = hi - lo;
+  const col = new THREE.Color(color);
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uStripeC = { value: col };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vStripe;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvStripe = abs(position.${'xyz'[axis]} - (${center.toFixed(5)})) / ${W.toFixed(5)};`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vStripe; uniform vec3 uStripeC;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float sA = smoothstep(0.018, 0.022, vStripe) * (1.0 - smoothstep(0.098, 0.102, vStripe));
+        diffuseColor.rgb = mix(diffuseColor.rgb, uStripeC, sA);`);
+  };
+  mat.customProgramCacheKey = () => 'stripe' + axis + center.toFixed(3) + W.toFixed(3) + color;
+  mat.map = null;
+}
+function findStyleRoot(o) { let r = o; while (r.parent && !r.userData.styleRoot) r = r.parent; return r; }
+
+const carbon = () => new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: .35, metalness: .5 });
+let glowTex = null;
+function neonTexture() {
+  if (glowTex) return glowTex;
+  const S = 64, d = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const r = Math.hypot((x - S / 2 + .5) / (S / 2), (y - S / 2 + .5) / (S / 2)); d.set([255, 255, 255, Math.round(255 * Math.max(0, 1 - r) ** 1.6)], (y * S + x) * 4); }
+  glowTex = new THREE.DataTexture(d, S, S); glowTex.magFilter = glowTex.minFilter = THREE.LinearFilter; glowTex.needsUpdate = true; return glowTex;
+}
+
+// Maße der Karosserie im Koordinatensystem der Spieler-/Showroom-Gruppe (Heck = +z)
+function bodyMetrics(root) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), v = new THREE.Vector3(), pts = [];
+  root.traverse(o => {
+    if (!o.isMesh || o.userData.styleAddon || !o.geometry?.attributes?.position) return;
+    const mats = o.userData.origPaint || (Array.isArray(o.material) ? o.material : [o.material]);
+    if (!mats.some(isPaint)) return;
+    const p = o.geometry.attributes.position, step = Math.max(1, Math.floor(p.count / 4000));
+    for (let i = 0; i < p.count; i += step) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).applyMatrix4(inv).clone());
+  });
+  if (!pts.length) return null;
+  const box = new THREE.Box3().setFromPoints(pts);
+  const rearZ = box.max.z, deckZ = rearZ - .35;
+  const deckY = Math.max(...pts.filter(p => p.z > rearZ - .75 && p.z < rearZ - .1 && Math.abs(p.x) < (box.max.x - box.min.x) * .3).map(p => p.y), box.min.y + .6);
+  return { box, rearZ, deckZ, deckY, width: box.max.x - box.min.x, length: box.max.z - box.min.z };
+}
+
+function addSpoiler(root, M, type) {
+  const g = new THREE.Group(); g.userData.styleAddon = true;
+  const mat = carbon(), W = M.width;
+  const box = (w, h, d, x, y, z, rx = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.userData.styleAddon = true; g.add(m); };
+  if (type === 1) box(W * .78, .05, .2, 0, M.deckY + .03, M.rearZ - .2, -.25);
+  else {
+    const h = type === 2 ? .26 : .46, chord = type === 2 ? .36 : .5, span = W * (type === 2 ? .94 : 1.0);
+    box(span, .045, chord, 0, M.deckY + h, M.deckZ, -.12);
+    for (const s of [-1, 1]) {
+      box(.04, .22, chord + .08, s * span / 2, M.deckY + h + .03, M.deckZ);                // Endplatten
+      box(.05, h, .1, s * W * .27, M.deckY + h / 2, M.deckZ + .04);                       // Stützen
+    }
+  }
+  root.add(g);
+}
+
+function addNeon(root, M, color) {
+  const g = new THREE.Group(); g.userData.styleAddon = true;
+  const mat = new THREE.MeshBasicMaterial({ color, map: neonTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .95 });
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(M.width * 1.5, M.length * 1.15), mat);
+  plane.rotation.x = -Math.PI / 2; plane.position.set(0, .035, (M.box.min.z + M.box.max.z) / 2); plane.userData.styleAddon = true; plane.renderOrder = 2;
+  g.add(plane);
+  // Leuchtstreifen unter den Schwellern
+  const tube = new THREE.MeshBasicMaterial({ color });
+  for (const s of [-1, 1]) { const t = new THREE.Mesh(new THREE.BoxGeometry(.035, .035, M.length * .62), tube); t.position.set(s * M.width * .36, .13, (M.box.min.z + M.box.max.z) / 2); t.userData.styleAddon = true; g.add(t); }
+  root.add(g);
+}
+
 export function applyCarStyle(player, style = {}) {
   const paint = PAINTS[style.paint || 0] || PAINTS[0], rim = RIMS[style.rim || 0] || RIMS[0];
+  player.userData.styleRoot = true;
+  player.updateMatrixWorld(true);
+  const stripe = STRIPE_COLORS[style.stripe || 0] || 0;
+  const tint = TINT[style.tint || 0], caliper = CALIPER_COLORS[style.caliper || 0] || 0;
   player.traverse(o => {
-    if (!o.isMesh || !o.material) return;
-    restyle(o, isPaint, paint, 'origPaint');
+    if (!o.isMesh || !o.material || o.userData.styleAddon) return;
+    restyle(o, isPaint, Object.assign({}, paint, { stripe }), 'origPaint');
     restyle(o, isRim, rim, 'origRim');
+    restyle(o, isGlass, tint ? { tint } : {}, 'origGlass');
+    restyle(o, isCaliper, caliper ? { solid: caliper } : {}, 'origCaliper');
   });
+  // Tieferlegen: nur die Karosserie ("Body"), Räder bleiben am Boden
+  const drop = [0, .04, .07][style.lower || 0] || 0;
+  const rs = new THREE.Vector3(); player.getWorldScale(rs);
+  // Verschiebung um dy (Meter, Spieler-Koordinaten nach oben) im lokalen System des Elternknotens
+  const shift = (o, dy) => {
+    if (!o.userData.basePos) o.userData.basePos = o.position.clone();
+    o.position.copy(o.userData.basePos);
+    if (!dy) return;
+    o.parent.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(o.parent.matrixWorld).invert();
+    const a = new THREE.Vector3(0, 0, 0).applyMatrix4(o.parent.matrixWorld), b = a.clone().add(new THREE.Vector3(0, dy * rs.y, 0));
+    o.position.add(b.applyMatrix4(inv).sub(a.applyMatrix4(inv)));
+  };
+  const body = player.getObjectByName('Body');
+  if (body) {
+    const wheels = []; body.traverse(o => { if (/^Wheel_/i.test(o.name)) wheels.push(o); });
+    wheels.forEach(w => shift(w, 0));                    // erst Grundstellung
+    shift(body, -drop);
+    body.updateMatrixWorld(true);
+    wheels.forEach(w => shift(w, drop));                 // Räder bleiben auf dem Boden
+  }
+  // Anbauteile neu setzen
+  player.children.filter(c => c.userData.styleAddon).forEach(c => player.remove(c));
+  const M = bodyMetrics(player);
+  if (!M) return;
+  if (style.spoiler) addSpoiler(player, M, style.spoiler);
+  if (style.neon) addNeon(player, M, NEON_COLORS[style.neon]);
 }
 
 // ---------- 3D-Garage ----------
