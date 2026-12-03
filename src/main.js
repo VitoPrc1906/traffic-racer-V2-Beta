@@ -867,7 +867,7 @@ const garageStage=createGarageStage(scene);
 const runSys=createRunSystem({db,award:(a,l)=>awardCredits(a,l),message,sfx,addScore:n=>{score+=n},carNames:cars.map(c=>c[0])});
 function endRun(title,text){if(/BUSTED/.test(title))sfx.busted();else if(/TIME/.test(title))sfx.escaped();else sfx.crash();score=runSys.finalScore(score);/* Sprint: Punkte aus der Zielzeit */const res=runSys.finish(score,title);if(res){$('results').innerHTML=res;$('results').classList.remove('hidden');}playing=false;best=Math.max(best,Math.floor(score));db.set('best',best);$('best').textContent=best;$('menu').classList.remove('hidden');$('menu').querySelector('h1').innerHTML=title;$('menu').querySelector('p').textContent=text+' · Score: '+Math.floor(score);$('start').textContent='NOCHMAL FAHREN';leaveDaily();}
 async function addTraffic(){
-  const maxTraffic=runSys.trafficDir==='oncoming'?Math.min(16,5+Math.floor(survivalTime/25)):Math.min(22,9+Math.floor(survivalTime/18));/* gleiche Richtung: Autos bleiben länger im Bild -> mehr gleichzeitig */
+  const maxTraffic=runSys.trafficDir==='oncoming'?Math.min(16,5+Math.floor(survivalTime/25)):Math.min(TOUCH_DEVICE?16:22,9+Math.floor(survivalTime/18));/* Handy: höchstens 16 wie bisher (Leistung) *//* gleiche Richtung: Autos bleiben länger im Bild -> mehr gleichzeitig */
   if(traffic.length+trafficLoading>=maxTraffic||trafficLoading>=2)return;
   trafficLoading++;
   try{
