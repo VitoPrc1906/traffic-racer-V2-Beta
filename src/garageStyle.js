@@ -133,9 +133,62 @@ function bodyMetrics(root) {
     return hit ? hit.point.clone().applyMatrix4(inv).y : null;
   };
   const surface = cast(meshes), paintSurface = cast(paintMeshes);
+  // Strahl in beliebiger Richtung (lokale Koordinaten) -> erster Treffer { p, mat }
+  const probe = (o, d, list = meshes) => {
+    ray.set(o.clone().applyMatrix4(root.matrixWorld), d.clone().transformDirection(root.matrixWorld)); ray.far = 20;
+    const hit = ray.intersectObjects(list, false).find(h => h.face);
+    if (!hit) return null;
+    const m = hit.object.material, mat = Array.isArray(m) ? m[hit.face.materialIndex] || m[0] : m;
+    return { p: hit.point.clone().applyMatrix4(inv), mat };
+  };
+  // Projektion: alle Karosserie-Dreiecke einmal auf ein Raster (Achsen a,b) abbilden und je Rasterpunkt
+  // den kleinsten/größten Wert der Achse c merken = wie viele Strahlen auf einmal, aber viel schneller
+  let TR = null, TP = null;
+  const tris = () => {
+    if (TR) return;
+    let n = 0; meshes.forEach(o => { const g = o.geometry; n += (g.index ? g.index.count : g.attributes.position.count) / 3; });
+    TR = new Float32Array(n * 9); TP = new Uint8Array(n); let t = 0;
+    const a = new THREE.Vector3(), mm = new THREE.Matrix4();
+    for (const o of meshes) {
+      const g = o.geometry, p = g.attributes.position, ix = g.index, cnt = ix ? ix.count : p.count;
+      const paint = (o.userData.origPaint || [].concat(o.material)).some(isPaint) ? 1 : 0;
+      mm.multiplyMatrices(inv, o.matrixWorld);
+      for (let k = 0; k < cnt; k += 3, t++) {
+        for (let q = 0; q < 3; q++) { a.fromBufferAttribute(p, ix ? ix.getX(k + q) : k + q).applyMatrix4(mm); TR[t * 9 + q * 3] = a.x; TR[t * 9 + q * 3 + 1] = a.y; TR[t * 9 + q * 3 + 2] = a.z; }
+        TP[t] = paint;
+      }
+    }
+  };
+  const field = (A, B, C, a0, a1, na, b0, b1, nb, useMax, paintOnly = false) => {
+    tris();
+    const F = new Float32Array((na + 1) * (nb + 1)).fill(NaN), da = (a1 - a0) / na || 1, db = (b1 - b0) / nb || 1;
+    for (let t = 0, T = TP.length; t < T; t++) {
+      if (paintOnly && !TP[t]) continue;
+      const o = t * 9, Aa = TR[o + A], Ab = TR[o + B], Ba = TR[o + 3 + A], Bb = TR[o + 3 + B], Ca = TR[o + 6 + A], Cb = TR[o + 6 + B];
+      const ia0 = Math.max(0, Math.ceil((Math.min(Aa, Ba, Ca) - a0) / da - 1e-6)), ia1 = Math.min(na, Math.floor((Math.max(Aa, Ba, Ca) - a0) / da + 1e-6));
+      if (ia0 > ia1) continue;
+      const ib0 = Math.max(0, Math.ceil((Math.min(Ab, Bb, Cb) - b0) / db - 1e-6)), ib1 = Math.min(nb, Math.floor((Math.max(Ab, Bb, Cb) - b0) / db + 1e-6));
+      if (ib0 > ib1) continue;
+      const den = (Bb - Cb) * (Aa - Ca) + (Ca - Ba) * (Ab - Cb);
+      if (Math.abs(den) < 1e-12) continue;
+      const Ac = TR[o + C], Bc = TR[o + 3 + C], Cc = TR[o + 6 + C];
+      for (let ia = ia0; ia <= ia1; ia++) {
+        const pa = a0 + ia * da;
+        for (let ib = ib0; ib <= ib1; ib++) {
+          const pb = b0 + ib * db;
+          const w0 = ((Bb - Cb) * (pa - Ca) + (Ca - Ba) * (pb - Cb)) / den, w1 = ((Cb - Ab) * (pa - Ca) + (Aa - Ca) * (pb - Cb)) / den, w2 = 1 - w0 - w1;
+          if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
+          const v = w0 * Ac + w1 * Bc + w2 * Cc, i = ia * (nb + 1) + ib, cur = F[i];
+          if (cur !== cur || (useMax ? v > cur : v < cur)) F[i] = v;
+        }
+      }
+    }
+    return (ia, ib) => { const v = F[ia * (nb + 1) + ib]; return v === v ? v : null; };
+  };
+  const paintMat = () => paintMeshes.map(o => [].concat(o.material).find(isPaint)).find(Boolean);
   // Breite der Karosserie bei Höhe z (ohne Spiegel: nur Punkte unterhalb 85 % der Höhe am Heck)
   const widthAt = z => { const xs = pts.filter(p => Math.abs(p.z - z) < .2).map(p => Math.abs(p.x)); return xs.length ? 2 * Math.max(...xs) : box.max.x - box.min.x; };
-  return { box, pts, surface, paintSurface, widthAt, rearZ: box.max.z, width: box.max.x - box.min.x, length: box.max.z - box.min.z };
+  return { box, pts, surface, paintSurface, probe, field, paintMat, widthAt, rearZ: box.max.z, width: box.max.x - box.min.x, length: box.max.z - box.min.z };
 }
 
 function addSpoiler(root, M, type) {
@@ -251,6 +304,22 @@ function wheelRest(root, wheels) {
 }
 
 // Felgen-Designs: Abdeckung auf der Außenseite der Felge, dreht sich mit dem Rad
+// ---------- Felgen-Designs: tiefe Felge mit Felgenbett, konkaven Speichen und Radmuttern ----------
+// Die Serienfelge (Alloy/Bolt/Cap/Chrome am Rad) wird ausgeblendet; Reifen und Bremsscheibe bleiben sichtbar.
+const RIM_HIDE = /^(alloy|bolt|cap|chrome)/i;
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const V2s = (r, pts) => pts.map(([a, b]) => new THREE.Vector2(a * r, b * r));
+// Speiche entlang +z von Radius r0 bis r1, Breite w0 -> w1, Dicke t, Höhe y0 (Nabe) -> y1 (Felgenhorn) = konkav
+function spokeGeo(r0, r1, w0, w1, t, y0, y1) {
+  const sh = new THREE.Shape();
+  sh.moveTo(-w0 / 2, r0); sh.lineTo(w0 / 2, r0); sh.lineTo(w1 / 2, r1); sh.lineTo(-w1 / 2, r1); sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: t, steps: 1, bevelEnabled: true, bevelThickness: t * .3, bevelSize: Math.min(w0, w1) * .14, bevelSegments: 2, curveSegments: 1 });
+  g.rotateX(Math.PI / 2); g.translate(0, t, 0);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const k = THREE.MathUtils.clamp((p.getZ(i) - r0) / (r1 - r0), 0, 1); p.setY(i, p.getY(i) + y0 + (y1 - y0) * Math.sqrt(k)); }
+  g.computeVertexNormals();
+  return g;
+}
 function addRimDesign(root, info, design, rimDef) {
   const w = info.w;
   w.updateMatrixWorld(true);
@@ -270,72 +339,232 @@ function addRimDesign(root, info, design, rimDef) {
   let r = tyreR * .66, face = center.getComponent(axis) + sgn * size.getComponent(axis) * .4;
   if (alloy.length) { r = Math.max(...alloy.map(radial)); face = sgn > 0 ? Math.max(...alloy.map(p => p.getComponent(axis))) : Math.min(...alloy.map(p => p.getComponent(axis))); }
   r = Math.min(r, tyreR * .82);
+  const T = size.getComponent(axis);
+  // Serienfelge ausblenden
+  w.traverse(o => { if (o.isMesh && !o.userData.styleAddon && [].concat(o.material).every(m => RIM_HIDE.test(m?.name || ''))) { o.visible = false; o.userData.rimHidden = true; } });
+
   const g = new THREE.Group(); g.userData.styleAddon = true; g.userData.rimDesign = true;
   const dir = new THREE.Vector3(); dir.setComponent(axis, sgn);
   g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  g.position.copy(center); g.position.setComponent(axis, face + sgn * r * .012);
-  const fin = rimDef.finish || FINISHES.metallic;
-  const metal = new THREE.MeshStandardMaterial({ color: rimDef.color ?? 0xc9ced6, roughness: fin.rough ?? .25, metalness: fin.metal ?? .85 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x121417, roughness: .6, metalness: .4 });
-  const add = (geo, mat, x = 0, y = 0, z = 0, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.userData.styleAddon = true; g.add(m); return m; };
-  const lip = new THREE.TorusGeometry(r * .955, r * .045, 6, 40); lip.rotateX(Math.PI / 2);
-  add(lip, metal, 0, r * .01);
+  g.position.copy(center); g.position.setComponent(axis, face);
+  const fin = rimDef.finish || FINISHES.metallic, col = new THREE.Color(rimDef.color ?? 0xc9ced6);
+  const metal = new THREE.MeshStandardMaterial({ color: col, roughness: fin.rough ?? .25, metalness: fin.metal ?? .85 });
+  const inner = new THREE.MeshStandardMaterial({ color: col.clone().multiplyScalar(.42), roughness: .5, metalness: .7, side: THREE.DoubleSide });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x0b0c0f, roughness: .75, metalness: .2, side: THREE.DoubleSide });
+  const nutMat = new THREE.MeshStandardMaterial({ color: 0xd8dde3, roughness: .2, metalness: 1 });
+  const add = (geo, mat, y = 0, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.rotation.y = ry; m.castShadow = true; m.userData.styleAddon = true; g.add(m); return m; };
+  // Felgenhorn mit Stufe (gedrehtes Profil) + tiefes Felgenbett + dunkle Rückwand
+  add(new THREE.LatheGeometry(V2s(r, [[.84, -.07], [.88, -.02], [.93, .005], [.985, .012], [1.0, -.01], [.995, -.06], [.95, -.08]]), 56), metal);
+  const bed = T * .72;
+  add(new THREE.CylinderGeometry(r * .9, r * .84, bed, 48, 1, true), inner, -r * .07 - bed / 2);
+  add(new THREE.CircleGeometry(r * .86, 40).rotateX(-Math.PI / 2), dark, -r * .07 - bed);
+  // Nabe: gewölbter Nabenteller, 5 Radmuttern, Nabendeckel
+  const hubY = -r * .24;
+  add(new THREE.LatheGeometry(V2s(r, [[0, .07], [.13, .068], [.21, .05], [.27, .015], [.29, -.04], [.27, -.07]]), 40), metal, hubY);
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2, nut = add(new THREE.CylinderGeometry(r * .028, r * .032, r * .05, 6), nutMat, hubY + r * .085);
+    nut.position.x = Math.sin(a) * r * .17; nut.position.z = Math.cos(a) * r * .17;
+  }
+  add(new THREE.CylinderGeometry(r * .075, r * .075, r * .03, 24), dark, hubY + r * .08);
+  // Speichen (konkav: an der Nabe tief, am Felgenhorn außen)
   if (design === 1) {
-    add(new THREE.CylinderGeometry(r * .93, r * .93, r * .03, 40), metal, 0, -r * .005);
-    add(new THREE.CylinderGeometry(r * .2, r * .2, r * .05, 24), dark, 0, r * .015);
+    // Aero-Scheibe: gewölbte Turbinenscheibe mit Luftschlitzen
+    add(new THREE.LatheGeometry(V2s(r, [[.27, -.18], [.4, -.15], [.6, -.09], [.78, -.045], [.87, -.03]]), 64), metal);
+    for (let i = 0; i < 12; i++) {
+      const slot = add(spokeGeo(r * .42, r * .8, r * .04, r * .085, r * .012, hubY + r * .085 - r * .01, -r * .045), dark, 0, i / 12 * Math.PI * 2 + .12);
+      slot.renderOrder = 1;
+    }
+  } else if (design === 2) {
+    for (let i = 0; i < 5; i++) add(spokeGeo(r * .22, r * .9, r * .19, r * .25, r * .07, hubY + r * .0, -r * .06), metal, 0, i / 5 * Math.PI * 2);
   } else {
-    const n = design === 2 ? 5 : 10, sw = design === 2 ? r * .2 : r * .085;
-    add(new THREE.CylinderGeometry(r * .94, r * .94, r * .02, 40), dark, 0, -r * .03);         // dunkle Felgenschüssel deckt die Serienfelge ab
-    for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; add(new THREE.BoxGeometry(sw, r * .06, r * .8), metal, Math.sin(a) * r * .5, 0, Math.cos(a) * r * .5, a); }
-    add(new THREE.CylinderGeometry(r * .24, r * .26, r * .08, 24), metal, 0, r * .01);
-    add(new THREE.CylinderGeometry(r * .1, r * .1, r * .09, 16), dark, 0, r * .025);
+    // 10 Speichen paarweise (Doppelspeichen)
+    for (let i = 0; i < 5; i++) for (const o of [-.17, .17]) add(spokeGeo(r * .23, r * .9, r * .075, r * .1, r * .06, hubY + r * .0, -r * .06), metal, 0, i / 5 * Math.PI * 2 + o);
   }
   w.add(g);
 }
 
-// ---------- Bodykit: Frontsplitter, Seitenschweller, Heckdiffusor, Lufthutze ----------
-function addBodyKit(root, M, st, rest) {
-  const g = new THREE.Group(); g.userData.styleAddon = true;
-  const mat = carbon();
-  const box = (w, h, d, x, y, z, rx = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.userData.styleAddon = true; g.add(m); return m; };
-  const H = M.box.max.y - M.box.min.y;
-  const lowPts = (z0, z1) => M.pts.filter(p => p.z >= z0 && p.z <= z1 && p.y < M.box.min.y + H * .45);
-  const minY = list => list.length ? Math.min(...list.map(p => p.y)) : M.box.min.y;
-  const halfW = list => list.length ? Math.max(...list.map(p => Math.abs(p.x))) : M.width / 2;
-  const front = M.box.min.z, rear = M.box.max.z;
-  if (st.splitter) {
-    const f = lowPts(front, front + .4), y = Math.max(.06, minY(f) - .012), w = halfW(lowPts(front + .1, front + .45)) * 2 * .9;
-    box(w, .025, .34, 0, y, front + .14);
-    for (const s of [-1, 1]) box(.02, .07, .16, s * w / 2, y + .03, front + .1);              // Seitenfinnen
+// ---------- Bodykit: passgenau an der echten Karosserie (per Strahlen abgetastet) ----------
+const smooth = (arr, k = 2) => arr.map((_, i) => { let s = 0, n = 0; for (let j = -k; j <= k; j++) if (arr[i + j] !== undefined && arr[i + j] !== null) { s += arr[i + j]; n++; } return n ? s / n : arr[i]; });
+// Profil-Querschnitte entlang eines Weges zu einem Körper verbinden (harte Kanten im Profil, weich in Längsrichtung)
+function loftGeo(slices) {
+  const n = slices[0].length, pos = [], idx = []; let base = 0;
+  for (let j = 0; j < n; j++) {
+    const j2 = (j + 1) % n;
+    for (const sl of slices) pos.push(sl[j].x, sl[j].y, sl[j].z, sl[j2].x, sl[j2].y, sl[j2].z);
+    for (let i = 0; i < slices.length - 1; i++) { const a = base + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    base += slices.length * 2;
   }
-  if (st.skirts && rest.length >= 4) {
-    const zs = rest.map(r => r.center.z), R = Math.max(...rest.map(r => r.radius));
-    const zA = Math.min(...zs) + R * 1.15, zB = Math.max(...zs) - R * 1.15;
-    if (zB - zA > .4) {
-      const mid = lowPts(zA, zB), y = Math.max(.07, minY(mid) + .02), hw = halfW(lowPts(zA + .2, zB - .2));
-      for (const s of [-1, 1]) box(.07, .1, zB - zA, s * (hw - .015), y, (zA + zB) / 2);
+  for (const sl of [slices[0], slices[slices.length - 1]]) {
+    const b = base; sl.forEach(p => pos.push(p.x, p.y, p.z)); base += n;
+    for (let j = 1; j < n - 1; j++) idx.push(b, b + j, b + j + 1);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+// Platte aus Umriss (x,z-Punkte) mit Dicke t nach unten
+function plateGeo(outline, t) {
+  const sh = new THREE.Shape(outline.map(p => new THREE.Vector2(p.x, p.z)));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: t, steps: 1, bevelEnabled: true, bevelThickness: t * .25, bevelSize: .006, bevelSegments: 2, curveSegments: 1 });
+  g.rotateX(Math.PI / 2); g.computeVertexNormals();
+  return g;
+}
+// Lack der Karosserie als eigenes Material (gleiche Farbe/Oberfläche, Rennstreifen läuft mit)
+function kitPaint(M, st) {
+  const src = M.paintMat() || new THREE.MeshStandardMaterial({ color: 0x888888 });
+  const m = new THREE.MeshPhysicalMaterial({ color: src.color.clone(), roughness: src.roughness ?? .3, metalness: src.metalness ?? .5,
+    clearcoat: src.clearcoat ?? .6, clearcoatRoughness: src.clearcoatRoughness ?? .1, envMapIntensity: src.envMapIntensity ?? 1, side: THREE.DoubleSide, map: src.map || null });
+  if (st.stripe?.t) {
+    const col = new THREE.Color(st.stripe.c), W = M.width, type = st.stripe.t;
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uStripeC = { value: col };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vStripe;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvStripe = abs(position.x) / ${W.toFixed(5)};`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vStripe; uniform vec3 uStripeC;').replace('#include <color_fragment>', `#include <color_fragment>
+        float sA = ${type === 2 ? '1.0 - smoothstep(0.082, 0.086, vStripe)' : 'smoothstep(0.018, 0.022, vStripe) * (1.0 - smoothstep(0.098, 0.102, vStripe))'};
+        diffuseColor.rgb = mix(diffuseColor.rgb, uStripeC, sA);`);
+    };
+    m.customProgramCacheKey = () => 'kitstripe' + type + W.toFixed(3) + st.stripe.c;
+  }
+  return m;
+}
+function addBodyKit(root, M, st, rest) {
+  const g = new THREE.Group(); g.userData.styleAddon = true; g.userData.bodyKit = true;
+  const carbonMat = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: .38, metalness: .35, envMapIntensity: .6, side: THREE.DoubleSide });
+  const paint = kitPaint(M, st);
+  const blackMat = new THREE.MeshStandardMaterial({ color: 0x030304, roughness: .9, metalness: 0, side: THREE.DoubleSide });
+  const mesh = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.userData.styleAddon = true; g.add(m); return m; };
+  const H = M.box.max.y - M.box.min.y, W2 = M.width / 2, front = M.box.min.z, rear = M.box.max.z;
+  const X = 0, Y = 1, Z = 2;
+  // tiefster Punkt der Karosserie im Bereich x0..x1 / z0..z1 (wie Strahlen von unten)
+  const lowAt = (x0, x1, z0, z1) => {
+    const f = M.field(X, Z, Y, x0, x1, 4, z0, z1, 2, false); let y = Infinity;
+    for (let i = 0; i <= 4; i++) for (let k = 0; k <= 2; k++) { const v = f(i, k); if (v !== null && v < M.box.min.y + H * .5) y = Math.min(y, v); }
+    return isFinite(y) ? y : null;
+  };
+  // Kontur der Karosserie vorne (dirZ=+1, kleinstes z) bzw. hinten (dirZ=-1, größtes z) in Höhe y
+  const contour = (y, dirZ, limit) => {
+    const f = M.field(X, Y, Z, -W2, W2, 40, y, y + .01, 1, dirZ < 0), xs = [], zs = [];
+    for (let i = 0; i <= 40; i++) { const v = f(i, 0); if (v !== null && (dirZ > 0 ? v < limit : v > limit)) { xs.push(-W2 + M.width * i / 40); zs.push(v); } }
+    return { xs, zs: smooth(zs, 2) };
+  };
+
+  if (st.splitter) {
+    const yb = lowAt(-.4, .4, front + .08, front + .3) ?? M.box.min.y;
+    const top = Math.max(.07, yb - .004);
+    const c = contour(Math.max(yb + .03, top + .03), 1, front + .5);
+    if (c.xs.length >= 6) {
+      const xmax = Math.max(...c.xs.map(Math.abs)) * .97;
+      const pts = c.xs.map((x, i) => ({ x: THREE.MathUtils.clamp(x, -xmax, xmax), z: c.zs[i] })).filter((p, i, a) => i === 0 || p.x !== a[i - 1].x);
+      const out = p => .05 * (1 - Math.pow(Math.abs(p.x) / xmax, 4)) + .012;      // in der Mitte 6 cm vor, an den Ecken knapp
+      const frontEdge = pts.map(p => ({ x: p.x, z: p.z - out(p) }));
+      const backEdge = pts.slice().reverse().map(p => ({ x: p.x * .96, z: p.z + .24 }));
+      const plate = mesh(plateGeo(frontEdge.concat(backEdge), .02), carbonMat); plate.position.y = top;
+      // Seitenfinnen an den Enden, entlang der Kontur ausgerichtet
+      for (const end of [pts[0], pts[pts.length - 1]]) {
+        const fin = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(.2, 0), new THREE.Vector2(.2, .05), new THREE.Vector2(.06, .075)]);
+        const fg = new THREE.ExtrudeGeometry(fin, { depth: .01, bevelEnabled: false }); fg.rotateY(-Math.PI / 2);
+        const f = mesh(fg, carbonMat); f.position.set(end.x + (end.x > 0 ? -.012 : .002), top, end.z - out(end));
+      }
     }
   }
-  if (st.diffuser) {
-    const r = lowPts(rear - .45, rear), y = Math.max(.12, minY(r) - .008), w = halfW(lowPts(rear - .5, rear - .1)) * 2 * .66;
-    box(w, .025, .42, 0, y, rear - .2, .12);
-    for (let i = 0; i < 5; i++) box(.018, .08, .34, (i - 2) * w / 5, y - .04, rear - .19);
+
+  if (st.skirts && rest.length >= 4) {
+    const zs = rest.map(r => r.center.z), R = Math.max(...rest.map(r => r.radius));
+    const zA = Math.min(...zs) + R * 1.12, zB = Math.max(...zs) - R * 1.12;
+    if (zB - zA > .4) for (const s of [-1, 1]) {
+      const N = 30, zz = [], yb = [], xo = [];
+      // Unterkante der Seitenwand: seitlich anpeilen, von unten nach oben der erste Treffer
+      const y0 = Math.max(.03, M.box.min.y), ny = Math.ceil(H * .35 / .01), side = M.field(Z, Y, X, zA, zB, N, y0, y0 + ny * .01, ny, s > 0);
+      for (let i = 0; i <= N; i++) {
+        let hit = null;
+        for (let k = 0; k <= ny && !hit; k++) { const v = side(i, k); if (v !== null && Math.abs(v) > W2 * .6) hit = { x: v, y: y0 + k * .01 }; }
+        zz.push(zA + (zB - zA) * i / N); yb.push(hit ? hit.y : null); xo.push(hit ? Math.abs(hit.x) : null);
+      }
+      // Ausreißer (Sicken, Lufteinlässe) glätten: Unterkante als Gerade, Seitenlinie stark geglättet
+      const okI = yb.map((y, i) => y !== null ? i : -1).filter(i => i >= 0);
+      if (okI.length < 6) continue;
+      const med = a => { const q = a.slice().sort((x, y) => x - y); return q[Math.floor(q.length / 2)]; };
+      const yMed = med(okI.map(i => yb[i])), keep = okI.filter(i => Math.abs(yb[i] - yMed) < .05);
+      const mz = keep.reduce((t, i) => t + zz[i], 0) / keep.length, my = keep.reduce((t, i) => t + yb[i], 0) / keep.length;
+      const slope = keep.reduce((t, i) => t + (zz[i] - mz) * (yb[i] - my), 0) / (keep.reduce((t, i) => t + (zz[i] - mz) ** 2, 0) || 1);
+      const ys = zz.map(z => my + slope * (z - mz));
+      const xMed = med(okI.map(i => xo[i]));
+      let xs = xo.map(x => x === null || Math.abs(x - xMed) > .06 ? xMed : x);
+      for (let k = 0; k < 3; k++) xs = smooth(xs, 4);
+      const body = [], lip = [];
+      ys.forEach((y0, i) => {
+        const t = i / N, f = THREE.MathUtils.smoothstep(t, 0, .16) * THREE.MathUtils.smoothstep(1 - t, 0, .16);
+        const drop = Math.min(.035 * f + .006, Math.max(0, y0 - .045));        // nicht tiefer als 4,5 cm über dem Boden
+        const P = (o, u) => V3(s * (xs[i] + o), y0 + u, zz[i]);
+        body.push([P(-.11, .05), P(-.012, .095), P(.004 + .012 * f, .075), P(.008 + .026 * f, .025), P(.006 + .028 * f, -drop), P(-.11, -drop)]);
+        lip.push([P(-.09, -drop), P(.012 + .04 * f, -drop), P(.012 + .04 * f, -drop - .012), P(-.09, -drop - .012)]);
+      });
+      mesh(loftGeo(body), paint); mesh(loftGeo(lip), carbonMat);
+    }
   }
+
+  if (st.diffuser) {
+    const yb = lowAt(-.4, .4, rear - .35, rear - .08) ?? M.box.min.y;
+    const top = Math.max(.1, yb - .004);
+    const c = contour(Math.max(yb + .03, top + .03), -1, rear - .5);
+    if (c.xs.length >= 6) {
+      const xmax = Math.max(...c.xs.map(Math.abs)) * .8;
+      const pts = c.xs.map((x, i) => ({ x, z: c.zs[i] })).filter(p => Math.abs(p.x) <= xmax);
+      if (pts.length >= 4) {
+        const backEdge = pts.map(p => ({ x: p.x, z: p.z + .03 }));
+        const frontEdge = pts.slice().reverse().map(p => ({ x: p.x * .9, z: p.z - .5 }));
+        const plate = mesh(plateGeo(backEdge.concat(frontEdge), .018), carbonMat); plate.position.y = top;
+        const zAt = x => { let b = pts[0]; for (const p of pts) if (Math.abs(p.x - x) < Math.abs(b.x - x)) b = p; return b.z; };
+        const fh = Math.max(.012, Math.min(.045, top - .06));
+        for (let i = 0; i < 6; i++) {
+          const x = (i - 2.5) / 2.5 * xmax * .82, ze = zAt(x) + .03;
+          const sh = new THREE.Shape([new THREE.Vector2(-ze, 0), new THREE.Vector2(-ze, -fh), new THREE.Vector2(-ze + .06, -fh), new THREE.Vector2(-(ze - .36), 0)]);
+          const fg = new THREE.ExtrudeGeometry(sh, { depth: .012, bevelEnabled: false }); fg.rotateY(Math.PI / 2);
+          const f = mesh(fg, carbonMat); f.position.set(x - .006, top - .018, 0);
+        }
+        // Regenlicht in der Mitte (wie im Motorsport)
+        const lamp = mesh(new THREE.BoxGeometry(.11, .035, .012), new THREE.MeshStandardMaterial({ color: 0x330000, emissive: 0xff1a1a, emissiveIntensity: 1.2 }));
+        lamp.position.set(0, top - .045, zAt(0) + .02);
+      }
+    }
+  }
+
   if (st.scoop) {
     // vordere Haube suchen: Lack-Oberfläche ohne Glas darüber
     let best = null;
-    for (let z = front + .55; z < front + M.length * .36; z += .04) {
-      const yp = M.paintSurface(0, z), ys = M.surface(0, z);
+    const nz = Math.ceil((M.length * .38 - .45) / .03), fp = M.field(X, Z, Y, -.005, .005, 1, front + .45, front + .45 + nz * .03, nz, true, true), fs = M.field(X, Z, Y, -.005, .005, 1, front + .45, front + .45 + nz * .03, nz, true);
+    for (let k = 0; k <= nz; k++) {
+      const z = front + .45 + k * .03, yp = fp(0, k), ys = fs(0, k);
       const ok = yp !== null && ys !== null && Math.abs(yp - ys) < .01 && yp > M.box.min.y + H * .45;
       if (ok) { if (!best) best = { z0: z, z1: z }; else best.z1 = z; }
       else if (best) break;
     }
-    if (best && best.z1 - best.z0 > .3) {
-      const zc = (best.z0 + best.z1) / 2, ya = M.paintSurface(0, zc - .18), yb = M.paintSurface(0, zc + .18), yc = M.paintSurface(0, zc);
-      const slope = ya !== null && yb !== null ? Math.atan2(yb - ya, .36) : 0;
-      const s = box(.5, .09, .44, 0, yc + .035, zc, -slope);
-      const intake = new THREE.Mesh(new THREE.BoxGeometry(.4, .05, .02), new THREE.MeshBasicMaterial({ color: 0x050505 }));
-      intake.position.set(0, .005, -.225); intake.userData.styleAddon = true; s.add(intake);
+    if (best && best.z1 - best.z0 > .35) {
+      const L = Math.min(.7, (best.z1 - best.z0) * .75), w = Math.min(.6, M.width * .3), Hs = .07;
+      const zf = (best.z0 + best.z1) / 2 - L * .42, NX = 22, NZ = 26;
+      const hood = M.field(X, Z, Y, -w / 2, w / 2, NX, zf, zf + L, NZ, true, true);
+      const surf = []; let last = hood(NX / 2, 0) ?? M.box.max.y;
+      for (let iz = 0; iz <= NZ; iz++) { const row = []; for (let ix = 0; ix <= NX; ix++) { const y = hood(ix, iz); row.push(y ?? last); if (y !== null) last = y; } surf.push(row); }
+      const across = x => Math.pow(Math.max(0, 1 - Math.pow(Math.abs(2 * x / w), 2.6)), .6);
+      const along = u => Math.pow(1 - u, 1.25) * (.86 + .14 * Math.min(1, u * 12));     // vorne Öffnung, nach hinten flach auslaufend
+      const pos = [], idx = [];
+      for (let iz = 0; iz <= NZ; iz++) for (let ix = 0; ix <= NX; ix++) {
+        const u = iz / NZ, x = -w / 2 + w * ix / NX;
+        pos.push(x, surf[iz][ix] + .003 + Hs * along(u) * across(x), zf + L * u);
+      }
+      for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) { const a = iz * (NX + 1) + ix, b = a + 1, c = a + NX + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+      const shell = new THREE.BufferGeometry(); shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); shell.setIndex(idx); shell.computeVertexNormals();
+      mesh(shell, paint);
+      // dunkle Öffnung etwas zurückgesetzt
+      const zo = zf + .035, uo = .035 / L, op = [], oi = [], rowO = M.field(X, Z, Y, -w / 2 * .96, w / 2 * .96, NX, zo, zo + .001, 1, true, true);
+      for (let ix = 0; ix <= NX; ix++) {
+        const x = (-w / 2 + w * ix / NX) * .96, base = rowO(ix, 0) ?? surf[1][ix];
+        op.push(x, base + .002, zo, x, base + Math.max(.002, Hs * along(uo) * across(x / .96) - .008), zo);
+        if (ix < NX) { const a = ix * 2; oi.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+      }
+      const og = new THREE.BufferGeometry(); og.setAttribute('position', new THREE.Float32BufferAttribute(op, 3)); og.setIndex(oi); og.computeVertexNormals();
+      mesh(og, blackMat);
+      // zwei Lamellen in der Öffnung
+      for (const k of [.38, .68]) { const bar = mesh(new THREE.BoxGeometry(w * .8, .006, .012), carbonMat); bar.position.set(0, (rowO(NX / 2, 0) ?? surf[1][NX / 2]) + Hs * along(uo) * k, zo - .004); }
     }
   }
   root.add(g);
@@ -359,6 +588,7 @@ export function applyCarStyle(player, rawStyle = {}) {
   // alte Anbauteile entfernen (auch Felgen-Abdeckungen an den Rädern)
   const old = []; player.traverse(o => { if (o.userData.styleAddon && (o.parent === player || o.userData.rimDesign)) old.push(o); });
   old.forEach(o => o.parent.remove(o));
+  player.traverse(o => { if (o.userData.rimHidden) { o.visible = true; delete o.userData.rimHidden; } });
 
   // Fahrwerk: Karosserie absenken, Räder bleiben am Boden; Spur, Sturz, Felgengröße am Rad-Pivot
   let drop = 0;
