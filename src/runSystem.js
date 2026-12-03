@@ -278,7 +278,7 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
     const d = dirFor(mode);
     document.querySelectorAll('[data-traffic]').forEach(b => { b.onclick = () => setTraffic(b.dataset.traffic); b.classList.toggle('active', b.dataset.traffic === d); b.disabled = mode === 'daily'; });
     const h = q('trafficHint');
-    if (h) h.textContent = mode === 'daily' ? 'Tages-Challenge: Verkehr fährt immer in deine Richtung' : d === 'oncoming' ? 'Alle Autos kommen dir entgegen · Punkte ×1,5' : 'Der Verkehr fährt in deine Richtung – überholen!';
+    if (h) h.textContent = mode === 'daily' ? 'Tages-Challenge: Verkehr fährt immer in deine Richtung' : d === 'oncoming' ? 'Linke Spur: Gegenverkehr kommt dir entgegen · Mitte + rechts fahren mit dir · Punkte ×1,5' : 'Der Verkehr fährt in deine Richtung – überholen!';
   }
   function setTraffic(d) { if (d !== 'same' && d !== 'oncoming') return; trafficDir = d; db.set('trafficDir', d); renderTraffic(); }
   function dailyText() {

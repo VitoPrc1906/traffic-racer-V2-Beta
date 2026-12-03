@@ -867,7 +867,7 @@ const garageStage=createGarageStage(scene);
 const runSys=createRunSystem({db,award:(a,l)=>awardCredits(a,l),message,sfx,addScore:n=>{score+=n},carNames:cars.map(c=>c[0])});
 function endRun(title,text){if(/BUSTED/.test(title))sfx.busted();else if(/TIME/.test(title))sfx.escaped();else sfx.crash();score=runSys.finalScore(score);/* Sprint: Punkte aus der Zielzeit */const res=runSys.finish(score,title);if(res){$('results').innerHTML=res;$('results').classList.remove('hidden');}playing=false;best=Math.max(best,Math.floor(score));db.set('best',best);$('best').textContent=best;$('menu').classList.remove('hidden');$('menu').querySelector('h1').innerHTML=title;$('menu').querySelector('p').textContent=text+' · Score: '+Math.floor(score);$('start').textContent='NOCHMAL FAHREN';leaveDaily();}
 /* VERKEHR-POOL: entfernte Autos werden wiederverwendet statt jedes Mal neu kopiert */
-const trafficPool=new Map(),TRAFFIC_KEYS=['lane','targetLane','behavior','aiTimer','v','overtaken','nearMiss','jumped','queued','laneChanger'];
+const trafficPool=new Map(),TRAFFIC_KEYS=['lane','targetLane','behavior','aiTimer','v','overtaken','nearMiss','jumped','queued','laneChanger','twoWay'];
 function releaseTraffic(v){scene.remove(v);const i=v.userData.modelIndex;if(i===undefined)return;let p=trafficPool.get(i);if(!p)trafficPool.set(i,p=[]);if(p.length<4)p.push(v)}
 async function getTrafficCar(i){const p=trafficPool.get(i);let v=p&&p.pop();if(!v){v=await loadTrafficModel(i);v.userData.modelIndex=i;v.userData.baseScale=v.scale.x;v.userData.baseRotY=v.rotation.y}
   v.scale.setScalar(v.userData.baseScale);v.rotation.set(0,v.userData.baseRotY,0);v.position.y=0;v.visible=true;TRAFFIC_KEYS.forEach(k=>delete v.userData[k]);return v}
@@ -878,7 +878,7 @@ async function warmModel(i){if(warmedModels.has(i))return;warmedModels.add(i);tr
   v.position.set(0,-300,0);scene.add(v);try{await renderer.compileAsync(v,camera,scene)}catch(e){}releaseTraffic(v)}catch(e){warmedModels.delete(i)}}
 (async()=>{await pause(1200);const order=[...cars.keys()].sort((a,b)=>(a===chosen)-(b===chosen));for(const i of order){await warmModel(i);await pause(200)}})();
 async function addTraffic(){
-  const maxTraffic=runSys.trafficDir==='oncoming'?Math.min(16,5+Math.floor(survivalTime/25)):Math.min(TOUCH_DEVICE?16:22,9+Math.floor(survivalTime/18));/* Handy: höchstens 16 wie bisher (Leistung) *//* gleiche Richtung: Autos bleiben länger im Bild -> mehr gleichzeitig */
+  const maxTraffic=Math.min(TOUCH_DEVICE?16:22,9+Math.floor(survivalTime/18));/* Handy: höchstens 16 wie bisher (Leistung) *//* gleiche Richtung: Autos bleiben länger im Bild -> mehr gleichzeitig */
   if(traffic.length+trafficLoading>=maxTraffic||trafficLoading>=2)return;
   trafficLoading++;
   try{
@@ -891,8 +891,10 @@ async function addTraffic(){
     v.scale.multiplyScalar(.88+Math.random()*.10);
     /* Das Modell zeigt nach dem Laden schon in Fahrtrichtung (Nase -z): Verkehr in gleicher Richtung zeigt dir das Heck */
     const roll=Math.random();
-    const behavior=runSys.trafficDir==='oncoming'?'oncoming'/* Verkehrsrichtung GEGENVERKEHR: alle Autos kommen entgegen */:roll<.42?'lane-changer':roll<.67?'blocker':'cruiser';
-    v.userData.laneChanger=behavior!=='oncoming'||Math.random()<.3;/* nur ein Teil des Gegenverkehrs wechselt die Spur */
+    /* GEGENVERKEHR = Straße mit zwei Richtungen: linke Spur kommt dir entgegen, Mitte + rechts fahren mit dir */
+    const twoWay=runSys.trafficDir==='oncoming';
+    const behavior=twoWay&&lane<0?'oncoming':roll<.42?'lane-changer':roll<.67?'blocker':'cruiser';
+    v.userData.laneChanger=behavior!=='oncoming';v.userData.twoWay=twoWay;/* Gegenverkehr bleibt in seiner Spur */
     v.userData.lane=lane;
     v.userData.targetLane=lane;
     v.userData.behavior=behavior;
@@ -1162,8 +1164,8 @@ dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.pos
   v.userData.aiTimer-=dt;
   if(v.userData.aiTimer<=0){
     v.userData.aiTimer=2.2+Math.random()*3.2;
-    if(v.userData.behavior==='lane-changer'||(v.userData.behavior==='oncoming'&&v.userData.laneChanger&&v.position.z<player.position.z-70)/* Gegenverkehr wechselt nicht mehr kurz vor dir */){
-      const choices=[-4.8,0,4.8].filter(l=>l!==v.userData.lane);
+    if(v.userData.behavior==='lane-changer'){
+      const choices=[-4.8,0,4.8].filter(l=>l!==v.userData.lane&&!(v.userData.twoWay&&l<0));/* bei Gegenverkehr nie in die Gegenspur */
       const candidate=choices[Math.floor(Math.random()*choices.length)];
       const blocked=traffic.some(other=>other!==v&&Math.abs(other.position.z-v.position.z)<17&&Math.abs(other.userData.lane-candidate)<.5);
       if(!blocked)v.userData.targetLane=candidate;
@@ -1172,6 +1174,7 @@ dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.pos
   v.userData.lane=THREE.MathUtils.lerp(v.userData.lane,v.userData.targetLane,dt*(v.userData.behavior==='oncoming'?1.0:.48));
   /* nicht durch das vordere Auto in derselben Spur fahren: Tempo anpassen */
   if(v.userData.behavior!=='oncoming'){const ahead=traffic.find(o=>o!==v&&o.userData.behavior!=='oncoming'&&o.position.z<v.position.z&&v.position.z-o.position.z<13&&Math.abs(o.userData.lane-v.userData.lane)<1.6);if(ahead&&ahead.userData.v<v.userData.v)v.userData.v=ahead.userData.v;}
+  else{const ahead=traffic.find(o=>o!==v&&o.userData.behavior==='oncoming'&&o.position.z>v.position.z&&o.position.z-v.position.z<13&&Math.abs(o.userData.lane-v.userData.lane)<1.6);if(ahead&&ahead.userData.v>v.userData.v)v.userData.v=ahead.userData.v;}/* Gegenverkehr: nicht auffahren */
   v.position.z+=(velocity/3.6-v.userData.v/3.6)*dt*TRAFFIC_K;
   v.position.x=curveX(v.position.z)+v.userData.lane;
 if(v.position.z>player.position.z+3&&!v.userData.overtaken&&velocity>v.userData.v){
