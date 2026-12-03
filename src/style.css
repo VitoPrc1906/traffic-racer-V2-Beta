@@ -395,3 +395,6 @@ body.in-showroom #toast{z-index:9}
 /* Touch-Knöpfe: nie markieren, kein Kontextmenü, keine Gesten des Browsers */
 #hud,#hud *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
 .controls,.controls button{touch-action:none!important}
+/* Steuerung „Handy kippen“: Lenkknöpfe weg, nur N2O und JUMP bleiben */
+body.ctl-tilt .controls #left,body.ctl-tilt .controls #right{display:none!important}
+body.ctl-tilt .controls{justify-content:space-between!important}

@@ -21,7 +21,7 @@ const cars=[
 ['POCKET ROCKET',0x8bce62,14000,1.25,'pocket-rocket-hatch.glb']
 ];
 let credits=db.get('credits',0),owned=db.get('owned',[0]),chosen=db.get('chosen',0),best=db.get('best',0),score=0,velocity=0,nitro=100,nitroDisplay=100,steer=0,boost=false,jumpHeight=0,jumpVelocity=0,jumpCooldown=0,jumpTargets=0,playing=false,last=performance.now(),spawn=0,coinTimer=0,gyroBase=null,controlMode=db.get('controlMode','touch'),gyroListening=false,braking=false;
-let combo=1,comboTimer=0,comboCount=0;
+let combo=1,comboTimer=0,comboCount=0,saveMissionT=0,warmUp=0;addEventListener('pagehide',()=>db.set('missionState',missionState));document.addEventListener('visibilitychange',()=>{if(document.hidden)db.set('missionState',missionState)});
 let missionState=db.get('missionState',{date:'',overtakes:0,jumps:0,nearMisses:0,coins:0,distance:0});
 let upgrades=db.get('upgrades',{});
 const dayKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
@@ -38,10 +38,10 @@ const scene=new THREE.Scene();scene.background=new THREE.Color(0x8ca9bb);scene.f
 const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,600);camera.position.set(0,8.4,18);
 /* GRAFIK-STUFEN: AUTO misst im ersten Rennen die FPS und senkt die Stufe bei Bedarf (gespeichert). Kantenglättung wirkt erst nach Neustart. */
 const GFX={low:{name:'NIEDRIG',pr:.85,shadow:0,aa:false,spot:false},mid:{name:'MITTEL',pr:1.2,shadow:1024,aa:true,spot:true},high:{name:'HOCH',pr:1.6,shadow:1536,aa:true,spot:true}};
-let gfxSetting=db.get('gfx','auto');if(!['auto','low','mid','high'].includes(gfxSetting))gfxSetting='auto';
-let gfxLevel=gfxSetting==='auto'?(GFX[db.get('gfxAuto','high')]?db.get('gfxAuto','high'):'high'):gfxSetting;
+const TOUCH_DEVICE=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;if(TOUCH_DEVICE)GFX.low.pr=1;let gfxSetting=db.get('gfx','auto');if(!['auto','low','mid','high'].includes(gfxSetting))gfxSetting='auto';
+let gfxLevel=gfxSetting==='auto'?(GFX[db.get('gfxAuto','high')]?db.get('gfxAuto','high'):'high'):gfxSetting;/* Handy: Automatik startet höchstens bei MITTEL (HOCH kann man weiter selbst wählen) */if(TOUCH_DEVICE&&gfxSetting==='auto'&&gfxLevel==='high')gfxLevel='mid';
 const gfxPR=()=>Math.min(devicePixelRatio||1,GFX[gfxLevel].pr);
-const renderer=new THREE.WebGLRenderer({antialias:GFX[gfxLevel].aa,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(gfxPR());renderer.shadowMap.enabled=GFX[gfxLevel].shadow>0;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;renderer.domElement.style.width='100vw';renderer.domElement.style.height='100vh';renderer.domElement.style.display='block';$('game').appendChild(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:GFX[gfxLevel].aa,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(gfxPR());renderer.shadowMap.enabled=GFX[gfxLevel].shadow>0;renderer.shadowMap.type=TOUCH_DEVICE?THREE.PCFShadowMap:THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;renderer.domElement.style.width='100vw';renderer.domElement.style.height='100vh';renderer.domElement.style.display='block';$('game').appendChild(renderer.domElement);
 const hemi=new THREE.HemisphereLight(0xd7e9f5,0x343b32,1.5);scene.add(hemi);let sun=new THREE.DirectionalLight(0xffe7c7,2.4);sun.position.set(-15,25,10);sun.castShadow=GFX[gfxLevel].shadow>0;sun.shadow.mapSize.set(GFX[gfxLevel].shadow||1024,GFX[gfxLevel].shadow||1024);sun.shadow.camera.left=-25;sun.shadow.camera.right=25;sun.shadow.camera.top=35;sun.shadow.camera.bottom=-35;scene.add(sun);
 const mat=(c,r=.65,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m}),asphalt=mat(0x242a30,.98),white=mat(0xe5e7e6),soil=mat(0x465944),railmat=mat(0x9ca6ad,.35,.7),rubber=mat(0x0b0d10),glass=mat(0x132738,.16,.55);
 /* TAGESZEIT & WETTER (setzt nach jeder Karte auf deren Licht auf) */const atmo=createAtmosphere({scene,renderer,sun,hemi,asphalt,camera,sound:{setRain,thunder}});
@@ -155,6 +155,11 @@ const carLoader=new GLTFLoader();
 const carModelCache=new Map();
 let carLoadToken=0;
 
+/* LEISTUNG: Verkehrs- und Polizeiautos zeigen keinen Innenraum/Unterboden (sieht man von oben nicht)
+   und nur Karosserie, Scheiben und Reifen werfen Schatten -> deutlich weniger Zeichenaufrufe. Spielerauto/Garage bleiben voll. */
+const TRAFFIC_HIDE=/^(Seat.*|Skin|Carpet|Speaker|Pedal|Belt.*|Headliner.*|Screen.*|Screens|Wood|Handle_Cup|Damper|Spring|Under|Chassis|Bolt|Steel|Steel_Dark|Mirror|Wiper|Plate_Back|Rubber|Seal)$/i,TRAFFIC_SHADOW=/^(Paint_.*|Glass.*|Tyre|Sidewall|Tread.*|Carbon|Trim|Dark|Arch)$/i;
+function lightenCar(v){v.traverse(o=>{if(!o.isMesh)return;const n=(Array.isArray(o.material)?o.material[0]:o.material)?.name||'';if(TRAFFIC_HIDE.test(n)){o.visible=false;return}o.castShadow=TRAFFIC_SHADOW.test(n);o.receiveShadow=false});return v}
+async function loadTrafficModel(index){return lightenCar(await loadCarModel(index))}
 async function loadCarModel(index){
   if(!carModelCache.has(index)){
     const path=import.meta.env.BASE_URL+'models/cars/'+cars[index][4];
@@ -199,7 +204,6 @@ async function loadCarModel(index){
     }
     if(/^Wheel_(FL|FR|RL|RR)$/i.test(o.name)){
       clone.userData.rollingWheels.push(o);
-      console.log('Rad erkannt:',o.name);
     }
   });
   return clone;
@@ -858,7 +862,7 @@ applyMap(selectedMap);
 let traffic=[],coins=[],trafficLoading=0,survivalTime=0;
 // POLIZEI: eigenes Modul, Sirene stummschaltbar (gespeichert unter trv_sirenMuted)
 let sirenMuted=!!db.get('soundMuted',db.get('sirenMuted',false));setMuted(sirenMuted);
-const police=createPoliceSystem({scene,loadCarModel,message,isMuted:()=>false,onEvent:e=>{if(e==='star')sfx.starUp();else if(e==='roadblock'||e==='interceptor'||e==='ram')sfx.warning();else if(e==='rammed')sfx.land()},onReward:(amount,label)=>awardCredits(amount,label),spinWheels:(v,d)=>spinVehicleWheels(v,d)});
+const police=createPoliceSystem({scene,loadCarModel:loadTrafficModel,message,isMuted:()=>false,onEvent:e=>{if(e==='star')sfx.starUp();else if(e==='roadblock'||e==='interceptor'||e==='ram')sfx.warning();else if(e==='rammed')sfx.land()},onReward:(amount,label)=>awardCredits(amount,label),spinWheels:(v,d)=>spinVehicleWheels(v,d)});
 const garageStage=createGarageStage(scene);
 const runSys=createRunSystem({db,award:(a,l)=>awardCredits(a,l),message,sfx});
 function endRun(title,text){if(/BUSTED/.test(title))sfx.busted();else if(/TIME/.test(title))sfx.escaped();else sfx.crash();const res=runSys.finish(score,title);if(res){$('results').innerHTML=res;$('results').classList.remove('hidden');}playing=false;best=Math.max(best,Math.floor(score));db.set('best',best);$('best').textContent=best;$('menu').classList.remove('hidden');$('menu').querySelector('h1').innerHTML=title;$('menu').querySelector('p').textContent=text+' · Score: '+Math.floor(score);$('start').textContent='NOCHMAL FAHREN';}
@@ -869,7 +873,7 @@ async function addTraffic(){
   try{
     const lane=[-4.8,0,4.8][Math.floor(Math.random()*3)];
     const index=Math.floor(Math.random()*cars.length);
-    const v=await loadCarModel(index);
+    const v=await loadTrafficModel(index);
 
     if(!playing)return;
 
@@ -1019,6 +1023,7 @@ $('closeSettings').onclick=()=>{
 function updateControlSettings(){
   $('tiltMode').classList.toggle('active',controlMode==='tilt');
   $('touchMode').classList.toggle('active',controlMode==='touch');
+  document.body.classList.toggle('ctl-tilt',controlMode==='tilt');
   $('controlHint').textContent=controlMode==='tilt'
     ?'Neige dein Handy nach links oder rechts.'
     :'Benutze die Links- und Rechtstasten zum Lenken.';
@@ -1126,8 +1131,8 @@ function awardCredits(amount,label){
   db.set('missionState',missionState);
 }
 
-function animate(t){requestAnimationFrame(animate);trackFps(Math.min((t-last)/1000,.25));let dt=Math.min((t-last)/1000,.04);last=t;if(playing){let boostOn=boost&&nitro>0;velocity=THREE.MathUtils.lerp(velocity,braking?Math.max(45,cars[chosen][3]*(105+getUpgrade(chosen,'brakes')*13)):boostOn?cars[chosen][3]*(280+getUpgrade(chosen,'engine')*5):cars[chosen][3]*(190+getUpgrade(chosen,'engine')*3),dt*(braking?3.8:1.3));if(boostOn)nitro=Math.max(0,nitro-(27-getUpgrade(chosen,'nitro')*2)*dt);/* Nitro lädt ausschließlich durch Near Misses und erfolgreiche Sprünge auf. */playerLaneX=THREE.MathUtils.clamp(playerLaneX+steer*dt*(9+getUpgrade(chosen,'handling')*.45),-5.6,5.6);player.position.x=curveX(player.position.z)+playerLaneX;jumpCooldown=Math.max(0,jumpCooldown-dt);if(jumpHeight>0||jumpVelocity>0){jumpVelocity-=48*dt;jumpHeight+=jumpVelocity*dt;if(jumpHeight<=0){jumpHeight=0;jumpVelocity=0;jumpTargets=0;sfx.land()}}player.position.y=jumpHeight;player.rotation.z=THREE.MathUtils.lerp(player.rotation.z,-steer*.09,dt*5);let move=velocity/3.6*dt;spinVehicleWheels(player,move);survivalTime+=dt;spawn+=dt;coinTimer+=dt;score+=move*.6*runSys.scoreMult;
-missionState.distance+=move;db.set('missionState',missionState);
+function animate(t){requestAnimationFrame(animate);trackFps(Math.min((t-last)/1000,.25));let dt=Math.min((t-last)/1000,.04);last=t;if(playing){let boostOn=boost&&nitro>0;/* SANFTER START: Reisetempo steigt in den ersten 40 s von 55 % auf 100 %, Nitro von 70 % auf 100 % */warmUp=THREE.MathUtils.smoothstep(survivalTime,0,40);velocity=THREE.MathUtils.lerp(velocity,braking?Math.max(45,cars[chosen][3]*(105+getUpgrade(chosen,'brakes')*13)):boostOn?cars[chosen][3]*(280+getUpgrade(chosen,'engine')*5)*(.7+.3*warmUp):cars[chosen][3]*(190+getUpgrade(chosen,'engine')*3)*(.55+.45*warmUp),dt*(braking?3.8:1.3));if(boostOn)nitro=Math.max(0,nitro-(27-getUpgrade(chosen,'nitro')*2)*dt);/* Nitro lädt ausschließlich durch Near Misses und erfolgreiche Sprünge auf. */playerLaneX=THREE.MathUtils.clamp(playerLaneX+steer*dt*(9+getUpgrade(chosen,'handling')*.45),-5.6,5.6);player.position.x=curveX(player.position.z)+playerLaneX;jumpCooldown=Math.max(0,jumpCooldown-dt);if(jumpHeight>0||jumpVelocity>0){jumpVelocity-=48*dt;jumpHeight+=jumpVelocity*dt;if(jumpHeight<=0){jumpHeight=0;jumpVelocity=0;jumpTargets=0;sfx.land()}}player.position.y=jumpHeight;player.rotation.z=THREE.MathUtils.lerp(player.rotation.z,-steer*.09,dt*5);let move=velocity/3.6*dt;spinVehicleWheels(player,move);survivalTime+=dt;spawn+=dt;coinTimer+=dt;score+=move*.6*runSys.scoreMult;
+missionState.distance+=move;saveMissionT+=dt;if(saveMissionT>2){saveMissionT=0;db.set('missionState',missionState)}
 if(comboTimer>0){comboTimer-=dt;if(comboTimer<=0){comboCount=0;combo=1;}}
 dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.position.x=curveX(o.position.z)+o.userData.offset});roadProps.forEach(o=>{o.position.z+=move;if(o.position.z>28)o.position.z-=665});if(coastEnvironment)scrollCoast(coastEnvironment,move);if(worldEnvironment)scrollWorld(worldEnvironment,move);traffic.forEach((v,i)=>{
   spinVehicleWheels(v,Math.abs(v.userData.v/3.6)*dt*1.8);
@@ -1149,7 +1154,7 @@ if(v.position.z>player.position.z+3&&!v.userData.overtaken&&velocity>v.userData.
   sfx.passBy(Math.sign(v.position.x-player.position.x));
   awardCredits(100,'OVERTAKE +100');
 }
-if(v.position.z>18){scene.remove(v);traffic.splice(i,1);score+=30}});const spawnInterval=Math.max(.38,1.15-survivalTime*.0025);if(spawn>spawnInterval&&police.allowTrafficSpawn()){spawn=0;addTraffic()}if(coinTimer>2.6){coinTimer=0;addCoin()}coins.forEach((c,i)=>{c.position.z+=move;c.position.x=curveX(c.position.z)+c.userData.lane;c.rotation.z+=dt*2;if(Math.abs((c.position.x-curveX(c.position.z))-playerLaneX)<1.35&&Math.abs(c.position.z-player.position.z)<2){awardCredits(200,'COIN +200');scene.remove(c);coins.splice(i,1)}else if(c.position.z>18){scene.remove(c);coins.splice(i,1)}});for(let v of traffic){
+if(v.position.z>18){scene.remove(v);traffic.splice(i,1);score+=30}});const spawnInterval=Math.max(.38,1.15-survivalTime*.0025)*(1+.45*(1-warmUp));/* am Anfang etwas weniger Verkehr */if(spawn>spawnInterval&&police.allowTrafficSpawn()){spawn=0;addTraffic()}if(coinTimer>2.6){coinTimer=0;addCoin()}coins.forEach((c,i)=>{c.position.z+=move;c.position.x=curveX(c.position.z)+c.userData.lane;c.rotation.z+=dt*2;if(Math.abs((c.position.x-curveX(c.position.z))-playerLaneX)<1.35&&Math.abs(c.position.z-player.position.z)<2){awardCredits(200,'COIN +200');scene.remove(c);coins.splice(i,1)}else if(c.position.z>18){scene.remove(c);coins.splice(i,1)}});for(let v of traffic){
 let lateralGap=Math.abs((v.position.x-curveX(v.position.z))-playerLaneX);
 let longitudinalGap=Math.abs(v.position.z-player.position.z);
 if(lateralGap>=2.3&&lateralGap<3.8&&longitudinalGap<3.0&&!v.userData.nearMiss){
@@ -1158,5 +1163,5 @@ if(lateralGap>=2.3&&lateralGap<3.8&&longitudinalGap<3.0&&!v.userData.nearMiss){
   chargeNitro(12);
   awardCredits(150,'NEAR MISS +150');
 }
-if(lateralGap<2.3&&longitudinalGap<3.0){if(jumpHeight>1.65&&!v.userData.jumped&&jumpTargets<1){v.userData.jumped=true;jumpTargets++;chargeNitro(22);awardCredits(300,'AIR PASS +300');continue;}if(jumpHeight>1.65&&v.userData.jumped)continue;endRun('RACE<br><em>OVER.</em>','Unfall');break}}$('score').textContent=Math.floor(score);$('speed').textContent=Math.floor(velocity);nitroDisplay=THREE.MathUtils.lerp(nitroDisplay,nitro,1-Math.exp(-4.5*dt));if(Math.abs(nitroDisplay-nitro)<.08)nitroDisplay=nitro;$('nitrobar').style.width=nitroDisplay+'%'}if(!playing){player.rotation.y=Math.sin(t*.00042)*.075;}if(!garageStage.update(dt,camera,player)){/* Verfolgungs-Kamera: bei Polizei in der Nähe höher, weiter zurück, steiler und weiter (zeigt die Cops hinter dem Auto). Ohne Polizei exakt die alte Kamera. *//* HOCHFORMAT (Handy): Kamera weiter zurück/höher + weiteres Sichtfeld, damit alle Spuren sichtbar sind; dort zeigt sie die Cops schon ohne Verfolgungs-Zoom */const camP=THREE.MathUtils.clamp((1.05-camera.aspect)/.6,0,1),camF=police.cameraFocus,camE=camF*camF*(3-2*camF)*(1-camP);camera.fov=THREE.MathUtils.lerp(camera.fov,(playing&&boost&&nitro>0?67:58)+camE*6+camP*15,dt*2.8);camera.updateProjectionMatrix();camera.position.x=THREE.MathUtils.lerp(camera.position.x,curveX(5)+playerLaneX*.25*(1-camP*.6),dt*2.5);camera.position.y=8.4+camP*4.4+camE*4.1;camera.position.z=18+camP*10.5+camE*5;camera.lookAt(curveX(-17)+playerLaneX*.16*(1-camP*.6),1.15-camE*1.15,-17+camE*11);}updateNitroFlames(player,playing&&boost&&nitro>0,dt,t/1000);setMusicLevel(!playing?0:police.stars>=3?2:1);atmo.update(dt,{move:playing?velocity/3.6*dt:0,player,cars:[player,...traffic,...police._debug.cops,...police._debug.blocks.flatMap(b=>b.cars)],time:t/1000});updateEngine({speed:velocity,topSpeed:cars[chosen][3]*(280+getUpgrade(chosen,'engine')*5),boost:playing&&boost&&nitro>0,running:playing,electric:chosen===5,profile:ENGINE_PROFILES[chosen],profileKey:'car'+chosen});{if(playing){const rr=runSys.tick(dt,{velocity,topSpeed:cars[chosen][3]*(190+getUpgrade(chosen,'engine')*3),braking,stars:police.stars});if(rr)endRun(rr.end.title,rr.end.text);}const pr=police.update(dt,{camera,playing,velocity,boostOn:playing&&boost&&nitro>0,playerLaneX,jumpHeight,traffic,cruise:cars[chosen][3]*(190+getUpgrade(chosen,'engine')*3),time:t/1000});if(pr)endRun(pr.title,pr.text);}if(showroom.open)showroom.render(dt);else renderer.render(scene,camera)}
+if(lateralGap<2.3&&longitudinalGap<3.0){if(jumpHeight>1.65&&!v.userData.jumped&&jumpTargets<1){v.userData.jumped=true;jumpTargets++;chargeNitro(22);awardCredits(300,'AIR PASS +300');continue;}if(jumpHeight>1.65&&v.userData.jumped)continue;endRun('RACE<br><em>OVER.</em>','Unfall');break}}$('score').textContent=Math.floor(score);$('speed').textContent=Math.floor(velocity);nitroDisplay=THREE.MathUtils.lerp(nitroDisplay,nitro,1-Math.exp(-4.5*dt));if(Math.abs(nitroDisplay-nitro)<.08)nitroDisplay=nitro;$('nitrobar').style.width=nitroDisplay+'%'}if(!playing){player.rotation.y=Math.sin(t*.00042)*.075;}if(!garageStage.update(dt,camera,player)){/* Verfolgungs-Kamera: bei Polizei in der Nähe höher, weiter zurück, steiler und weiter (zeigt die Cops hinter dem Auto). Ohne Polizei exakt die alte Kamera. *//* HOCHFORMAT (Handy): Kamera weiter zurück/höher + weiteres Sichtfeld, damit alle Spuren sichtbar sind; dort zeigt sie die Cops schon ohne Verfolgungs-Zoom */const camP=THREE.MathUtils.clamp((1.05-camera.aspect)/.6,0,1),camF=police.cameraFocus,camE=camF*camF*(3-2*camF)*(1-camP);camera.fov=THREE.MathUtils.lerp(camera.fov,(playing&&boost&&nitro>0?67:58)+camE*6+camP*15,dt*2.8);camera.updateProjectionMatrix();camera.position.x=THREE.MathUtils.lerp(camera.position.x,curveX(5)+playerLaneX*.25*(1-camP*.6),dt*2.5);camera.position.y=8.4+camP*4.4+camE*4.1;camera.position.z=18+camP*10.5+camE*5;camera.lookAt(curveX(-17)+playerLaneX*.16*(1-camP*.6),1.15-camE*1.15,-17+camE*11);}updateNitroFlames(player,playing&&boost&&nitro>0,dt,t/1000);setMusicLevel(!playing?0:police.stars>=3?2:1);atmo.update(dt,{move:playing?velocity/3.6*dt:0,player,cars:[player,...traffic,...police._debug.cops,...police._debug.blocks.flatMap(b=>b.cars)],time:t/1000});updateEngine({speed:velocity,topSpeed:cars[chosen][3]*(280+getUpgrade(chosen,'engine')*5),boost:playing&&boost&&nitro>0,running:playing,electric:chosen===5,profile:ENGINE_PROFILES[chosen],profileKey:'car'+chosen});{if(playing){const rr=runSys.tick(dt,{velocity,topSpeed:cars[chosen][3]*(190+getUpgrade(chosen,'engine')*3),braking,stars:police.stars});if(rr)endRun(rr.end.title,rr.end.text);}const pr=police.update(dt,{camera,playing,velocity,boostOn:playing&&boost&&nitro>0,playerLaneX,jumpHeight,traffic,cruise:cars[chosen][3]*(190+getUpgrade(chosen,'engine')*3)*(.55+.45*warmUp),time:t/1000});if(pr)endRun(pr.title,pr.text);}if(showroom.open)showroom.render(dt);else renderer.render(scene,camera)}
 requestAnimationFrame(animate);function resizeGame(){const w=window.innerWidth,h=window.innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);renderer.setPixelRatio(gfxPR());renderer.domElement.style.width='100vw';renderer.domElement.style.height='100vh';if(typeof showroom!=='undefined')showroom.resize()}addEventListener('resize',resizeGame);resizeGame();$('carname').textContent=cars[chosen][0];
