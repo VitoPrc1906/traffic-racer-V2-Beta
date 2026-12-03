@@ -90,9 +90,10 @@ function addStripe(mat, mesh, color) {
   mat.customProgramCacheKey = () => 'stripe' + axis + center.toFixed(3) + W.toFixed(3) + color;
   mat.map = null;
 }
+function inWheel(o) { for (let p = o; p; p = p.parent) { if (/^Wheel_/i.test(p.name)) return true; if (p.userData?.styleRoot) return false; } return false; }
 function findStyleRoot(o) { let r = o; while (r.parent && !r.userData.styleRoot) r = r.parent; return r; }
 
-const carbon = () => new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: .35, metalness: .5 });
+const carbon = () => new THREE.MeshStandardMaterial({ color: 0x0a0b0d, roughness: .55, metalness: .15, envMapIntensity: .35 });
 let glowTex = null;
 function neonTexture() {
   if (glowTex) return glowTex;
@@ -104,32 +105,63 @@ function neonTexture() {
 // Maße der Karosserie im Koordinatensystem der Spieler-/Showroom-Gruppe (Heck = +z)
 function bodyMetrics(root) {
   root.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), v = new THREE.Vector3(), pts = [];
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), v = new THREE.Vector3(), pts = [], meshes = [];
   root.traverse(o => {
-    if (!o.isMesh || o.userData.styleAddon || !o.geometry?.attributes?.position) return;
+    if (!o.isMesh || o.userData.styleAddon || !o.geometry?.attributes?.position || inWheel(o)) return;
     const mats = o.userData.origPaint || (Array.isArray(o.material) ? o.material : [o.material]);
+    // Oberfläche: alle festen Karosserieteile (Lack, Carbon, Zierleisten) – aber kein Glas
+    if (!mats.every(m => /^(glass|lens|lens_smoke)$/i.test(m?.name || ''))) meshes.push(o);
     if (!mats.some(isPaint)) return;
-    const p = o.geometry.attributes.position, step = Math.max(1, Math.floor(p.count / 4000));
+    const p = o.geometry.attributes.position, step = Math.max(1, Math.floor(p.count / 6000));
     for (let i = 0; i < p.count; i += step) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).applyMatrix4(inv).clone());
   });
   if (!pts.length) return null;
   const box = new THREE.Box3().setFromPoints(pts);
-  const rearZ = box.max.z, deckZ = rearZ - .35;
-  const deckY = Math.max(...pts.filter(p => p.z > rearZ - .75 && p.z < rearZ - .1 && Math.abs(p.x) < (box.max.x - box.min.x) * .3).map(p => p.y), box.min.y + .6);
-  return { box, rearZ, deckZ, deckY, width: box.max.x - box.min.x, length: box.max.z - box.min.z };
+  // Oberfläche von oben abtasten (lokale Koordinaten -> Welt -> Strahl nach unten)
+  const paintMeshes = meshes.filter(o => (o.userData.origPaint || (Array.isArray(o.material) ? o.material : [o.material])).some(isPaint));
+  const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0).transformDirection(root.matrixWorld);
+  const cast = list => (x, z) => {
+    const from = new THREE.Vector3(x, box.max.y + 2, z).applyMatrix4(root.matrixWorld);
+    ray.set(from, down); ray.far = 10;
+    const hit = ray.intersectObjects(list, false).find(h => h.face);
+    return hit ? hit.point.clone().applyMatrix4(inv).y : null;
+  };
+  const surface = cast(meshes), paintSurface = cast(paintMeshes);
+  // Breite der Karosserie bei Höhe z (ohne Spiegel: nur Punkte unterhalb 85 % der Höhe am Heck)
+  const widthAt = z => { const xs = pts.filter(p => Math.abs(p.z - z) < .2).map(p => Math.abs(p.x)); return xs.length ? 2 * Math.max(...xs) : box.max.x - box.min.x; };
+  return { box, pts, surface, paintSurface, widthAt, rearZ: box.max.z, width: box.max.x - box.min.x, length: box.max.z - box.min.z };
 }
 
 function addSpoiler(root, M, type) {
   const g = new THREE.Group(); g.userData.styleAddon = true;
-  const mat = carbon(), W = M.width;
-  const box = (w, h, d, x, y, z, rx = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.userData.styleAddon = true; g.add(m); };
-  if (type === 1) box(W * .78, .05, .2, 0, M.deckY + .03, M.rearZ - .2, -.25);
-  else {
-    const h = type === 2 ? .26 : .46, chord = type === 2 ? .36 : .5, span = W * (type === 2 ? .94 : 1.0);
-    box(span, .045, chord, 0, M.deckY + h, M.deckZ, -.12);
-    for (const s of [-1, 1]) {
-      box(.04, .22, chord + .08, s * span / 2, M.deckY + h + .03, M.deckZ);                // Endplatten
-      box(.05, h, .1, s * W * .27, M.deckY + h / 2, M.deckZ + .04);                       // Stützen
+  const mat = carbon();
+  const box = (w, h, d, x, y, z, rx = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.userData.styleAddon = true; g.add(m); return m; };
+  // hinterste Stelle suchen, an der die Karosserie oben noch eine Fläche hat (Kofferraumdeckel / Dachkante bei Kombis)
+  let zw = M.rearZ - .12, yC = null;
+  const minDeck = M.box.min.y + (M.box.max.y - M.box.min.y) * .62;      // Stoßstange überspringen -> Kofferraum bzw. Dachkante bei Kombis
+  for (let z = M.rearZ - .08; z > M.rearZ - 1.4; z -= .04) { const y = M.surface(0, z); if (y !== null && y > minDeck) { zw = z; yC = y; break; } }
+  if (yC === null) return;
+  const Wz = M.widthAt(zw);
+  if (type === 1) {
+    // Lippe direkt auf der Abrisskante, folgt der Breite des Hecks
+    const zl = zw - .05, yl0 = M.surface(0, zl), yl = yl0 !== null && yl0 > yC - .1 ? yl0 : yC;
+    box(Wz * .72, .035, .16, 0, yl + .03, zl - .02, -.32);
+  } else {
+    const h = type === 2 ? .2 : .36, chord = type === 2 ? .3 : .42;
+    // Stützen-Position suchen: beide Seiten müssen auf fester Karosserie stehen (nicht auf Glas / nicht neben dem Heck)
+    let zs = null, xs = 0, yL = null, yR = null;
+    search: for (let dz = chord * .5; dz < .7; dz += .04) for (const f of [.26, .22, .18, .14]) {
+      const z = zw - dz, x = Wz * f, a = M.surface(-x, z + .03), b = M.surface(x, z + .03);
+      if (a !== null && b !== null && a > yC - .12 && b > yC - .12) { zs = z; xs = x; yL = a; yR = b; break search; }
+    }
+    if (zs === null) return;
+    const base = Math.max(yL, yR), top = base + h;
+    const span = Math.min(Wz * .96, M.widthAt(zs) * .98);
+    box(span, .035, chord, 0, top, zs + .02, -.1);                 // Flügelblatt
+    for (const sgn of [-1, 1]) {
+      box(.02, .13, chord + .04, sgn * span / 2, top + .02, zs + .02);     // Endplatten
+      const yb = sgn < 0 ? yL : yR, hh = top - yb;
+      box(.04, hh + .02, .07, sgn * xs, yb + hh / 2, zs + .03);           // Stütze bis auf die Oberfläche
     }
   }
   root.add(g);
@@ -147,6 +179,36 @@ function addNeon(root, M, color) {
   root.add(g);
 }
 
+// Werksflügel (Carbon-Dreiecke hinten über dem Kofferraumdeckel) ausblenden, solange ein eigener Spoiler montiert ist.
+// Diffusor, Splitter usw. im selben Bauteil bleiben stehen. Die Geometrie wird nur für dieses Auto kopiert.
+function hideFactoryWing(root, hide) {
+  const carbonMeshes = [];
+  root.traverse(o => { if (o.isMesh && !o.userData.styleAddon && !inWheel(o) && (Array.isArray(o.material) ? o.material : [o.material]).some(m => /^carbon$/i.test(m?.name || ''))) carbonMeshes.push(o); });
+  carbonMeshes.forEach(o => { if (o.userData.origGeo) { o.geometry = o.userData.origGeo; delete o.userData.origGeo; } });
+  if (!hide || !carbonMeshes.length) return;
+  const M = bodyMetrics(root); if (!M) return;
+  let deck = -Infinity;
+  for (let z = M.rearZ - .05; z > M.rearZ - .8; z -= .05) { const y = M.paintSurface(0, z); if (y !== null) deck = Math.max(deck, y); }
+  if (!Number.isFinite(deck)) return;
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  for (const o of carbonMeshes) {
+    const g = o.geometry, pos = g.attributes.position, idx = g.index;
+    const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const tri = idx ? idx.count / 3 : pos.count / 3, keep = [];
+    let removed = 0;
+    for (let t = 0; t < tri; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      a.fromBufferAttribute(pos, i0).applyMatrix4(m); b.fromBufferAttribute(pos, i1).applyMatrix4(m); c.fromBufferAttribute(pos, i2).applyMatrix4(m);
+      const cz = (a.z + b.z + c.z) / 3, cy = (a.y + b.y + c.y) / 3;
+      if (cz > M.rearZ - .8 && cy > deck + .03) { removed++; continue; }
+      keep.push(i0, i1, i2);
+    }
+    if (!removed) continue;
+    const ng = g.clone(); ng.setIndex(keep); ng.computeBoundingSphere(); ng.computeBoundingBox();
+    o.userData.origGeo = g; o.geometry = ng;
+  }
+}
+
 export function applyCarStyle(player, style = {}) {
   const paint = PAINTS[style.paint || 0] || PAINTS[0], rim = RIMS[style.rim || 0] || RIMS[0];
   player.userData.styleRoot = true;
@@ -156,7 +218,7 @@ export function applyCarStyle(player, style = {}) {
   player.traverse(o => {
     if (!o.isMesh || !o.material || o.userData.styleAddon) return;
     restyle(o, isPaint, Object.assign({}, paint, { stripe }), 'origPaint');
-    restyle(o, isRim, rim, 'origRim');
+    if (inWheel(o)) restyle(o, isRim, rim, 'origRim');       // 'Alloy' gibt es auch an Auspuff/Zierteilen -> nur Räder
     restyle(o, isGlass, tint ? { tint } : {}, 'origGlass');
     restyle(o, isCaliper, caliper ? { solid: caliper } : {}, 'origCaliper');
   });
@@ -183,6 +245,7 @@ export function applyCarStyle(player, style = {}) {
   }
   // Anbauteile neu setzen
   player.children.filter(c => c.userData.styleAddon).forEach(c => player.remove(c));
+  hideFactoryWing(player, !!style.spoiler);
   const M = bodyMetrics(player);
   if (!M) return;
   if (style.spoiler) addSpoiler(player, M, style.spoiler);
