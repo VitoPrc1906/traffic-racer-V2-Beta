@@ -44,21 +44,24 @@ export function createShowroom(o) {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(21.6, .06, 6, 160), neonB); ring.rotation.x = Math.PI / 2; ring.position.y = .6; scene.add(ring);
   for (const x of [-4.5, 0, 4.5]) { const panel = new THREE.Mesh(new THREE.BoxGeometry(2.4, .08, 11), new THREE.MeshBasicMaterial({ color: 0xf2f6ff })); panel.position.set(x, 9.5, 0); scene.add(panel); }
   const table = new THREE.Group(); scene.add(table);
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.55, .14, 72), new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: .25, metalness: .85 }));
-  disc.position.y = .07; disc.receiveShadow = true; disc.castShadow = true; table.add(disc);
-  const discRing = new THREE.Mesh(new THREE.TorusGeometry(3.47, .035, 8, 120), neonA); discRing.rotation.x = Math.PI / 2; discRing.position.y = .15; table.add(discRing);
-  const carSlot = new THREE.Group(); carSlot.position.y = .14; table.add(carSlot);
+  // großer Drehteller (Radius wird an die Anzahl der Autos angepasst), Autos im Kreis darauf
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.03, .14, 96), new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: .25, metalness: .85 }));
+  disc.position.y = .07; disc.receiveShadow = true; table.add(disc);
+  const discRing = new THREE.Mesh(new THREE.TorusGeometry(1, .035 / 4, 8, 160), neonA); discRing.rotation.x = Math.PI / 2; discRing.position.y = .15; table.add(discRing);
+  const spot = new THREE.Mesh(new THREE.RingGeometry(2.7, 2.78, 64), neonB); spot.rotation.x = -Math.PI / 2; spot.position.y = .145; scene.add(spot);   // Markierung vorne
+  const ringGroup = new THREE.Group(); ringGroup.position.y = .14; table.add(ringGroup);
   scene.add(new THREE.HemisphereLight(0x9fb3c8, 0x0a0a0a, .5));
   const key = new THREE.SpotLight(0xffffff, 520, 40, .55, .6, 1.5); key.position.set(6, 10, 7); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0004; scene.add(key);
   const rim = new THREE.SpotLight(0x7fcfff, 380, 40, .6, .7, 1.5); rim.position.set(-8, 6, -7); scene.add(rim);
   const front = new THREE.SpotLight(0xffe9c8, 260, 30, .6, .8, 1.5); front.position.set(-3, 4, 9); scene.add(front);
-  [key, rim, front].forEach(l => { l.target.position.set(0, .6, 0); scene.add(l.target); });
+  [key, rim, front].forEach(l => scene.add(l.target));
+  const placeLights = R => { key.position.set(6, 10, R + 7); rim.position.set(-8, 6, R - 7); front.position.set(-3, 4, R + 9); [key, rim, front].forEach(l => l.target.position.set(0, .6, R)); spot.position.z = R; };
 
   // ---------- Kamera-Steuerung ----------
-  let yaw = .7, pitch = .2, dist = 9, spin = 0, dragging = false, lastX = 0, lastY = 0, idle = 0, pinch = 0;
+  let yaw = .7, pitch = .2, dist = 9, dragging = false, lastX = 0, lastY = 0, idle = 0, pinch = 0, clock = 0;
   const onUI = e => e.target.closest?.('.sr-panel, .sr-top, .sr-bottom');
   const onDown = e => { if (!open || onUI(e)) return; dragging = true; lastX = e.clientX; lastY = e.clientY; idle = 0; };
-  const onMove = e => { if (!dragging) return; spin += (e.clientX - lastX) * .008; pitch = THREE.MathUtils.clamp(pitch + (e.clientY - lastY) * .004, .05, .55); lastX = e.clientX; lastY = e.clientY; };
+  const onMove = e => { if (!dragging) return; yaw = THREE.MathUtils.clamp(yaw - (e.clientX - lastX) * .006, -.9, .9); pitch = THREE.MathUtils.clamp(pitch + (e.clientY - lastY) * .004, .05, .55); lastX = e.clientX; lastY = e.clientY; };
   const onUp = () => { dragging = false; };
   const onWheel = e => { if (!open || e.target.closest?.('.sr-panel')) return; dist = THREE.MathUtils.clamp(dist + e.deltaY * .006, 5.5, 13); };
   const onTouch = e => { if (!open || e.touches.length !== 2) { pinch = 0; return; } const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); if (pinch) dist = THREE.MathUtils.clamp(dist - (d - pinch) * .02, 5.5, 13); pinch = d; };
@@ -69,6 +72,7 @@ export function createShowroom(o) {
 
   // ---------- Zustand ----------
   let open = false, mode = 'garage', view = 0, car = null, loadToken = 0, tab = 'paint';
+  let carousel = [], R = 0, angle = 0, targetAngle = 0;
   let saved = normalizeStyle({}), draft = normalizeStyle({}), lvSaved = {}, lvDraft = {};
   const allStyles = () => o.db.get('carStyle', {}) || {};
   const allSetups = () => o.db.get('carSetups', {}) || {};
@@ -83,17 +87,63 @@ export function createShowroom(o) {
     saved = normalizeStyle(allStyles()[view]); draft = clone(saved);
     lvSaved = Object.assign({}, o.getLevels(view)); lvDraft = Object.assign({}, lvSaved);
   }
+  // ---------- Karussell ----------
+  const LITE_HIDE = /^(Seat.*|Skin|Carpet|Speaker|Pedal|Belt.*|Headliner.*|Screen.*|Screens|Wood|Handle_Cup|Damper|Spring|Under|Chassis|Bolt|Steel|Steel_Dark|Wiper|Plate_Back|Rubber|Seal)$/i;
+  const LITE_SHADOW = /^(Paint_.*|Glass.*|Tyre|Sidewall|Carbon)$/i;
+  const slotAngle = k => carousel.length ? k / carousel.length * Math.PI * 2 : 0;
+  const entryOf = i => carousel.find(e => e.i === i);
+  function buildRing() {
+    carousel.forEach(e => { e.token = -1; }); ringGroup.clear(); car = null;
+    const l = list();
+    R = l.length <= 1 ? 0 : Math.max(4.6, l.length * 2.9 / (Math.PI * 2));
+    const D = R + 3.4; disc.scale.set(D, 1, D); discRing.scale.set(D + .05, D + .05, 1);
+    placeLights(R);
+    carousel = l.map((i, k) => {
+      const holder = new THREE.Group(), a = k / l.length * Math.PI * 2;
+      holder.position.set(Math.sin(a) * R, 0, Math.cos(a) * R); holder.rotation.y = a + Math.PI;   // Front nach außen
+      ringGroup.add(holder);
+      return { i, holder, lite: null, full: null, token: 0 };
+    });
+    angle = targetAngle = -slotAngle(Math.max(0, l.indexOf(view))); table.rotation.y = angle;
+    // vorderes Auto zuerst, die anderen nacheinander (schont Handy und Netz)
+    const order = carousel.slice().sort((a, b) => (a.i === view ? -1 : 0) - (b.i === view ? -1 : 0));
+    order.reduce((p, e) => p.then(() => liteInto(e)), Promise.resolve());
+  }
+  async function liteInto(e) {
+    const token = ++e.token;
+    const m = await o.loadCarModel(e.i).catch(() => null);
+    if (!m || token !== e.token || !carousel.includes(e)) return;
+    const g = new THREE.Group(); g.add(m);
+    applyCarStyle(g, mode === 'garage' ? normalizeStyle(allStyles()[e.i]) : {});
+    g.traverse(x => { if (!x.isMesh) return; const n = (Array.isArray(x.material) ? x.material[0] : x.material)?.name || ''; if (LITE_HIDE.test(n)) { x.visible = false; return; } x.castShadow = LITE_SHADOW.test(n); x.receiveShadow = false; });
+    if (e.lite) e.holder.remove(e.lite);
+    e.lite = g; g.visible = !e.full; e.holder.add(g);
+  }
+  function releaseFull(e) {
+    if (!e) return;
+    if (e.full) { e.holder.remove(e.full); e.full = null; }
+    if (e.dirty || !e.lite) { e.dirty = false; liteInto(e); } else e.lite.visible = true;
+  }
   async function showCar(i) {
-    const token = ++loadToken;
+    const token = ++loadToken, e = entryOf(i);
+    if (!e) return;
     const model = await o.loadCarModel(i);
-    if (token !== loadToken) return;
+    if (token !== loadToken || !carousel.includes(e)) return;
     const g = new THREE.Group(); g.add(model);
     g.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
     applyCarStyle(g, mode === 'garage' ? draft : {});
-    if (car) carSlot.remove(car);
-    car = g; carSlot.add(car);
-    car.scale.setScalar(.001); car.userData.pop = 0;
+    if (e.full) e.holder.remove(e.full);
+    e.full = g; e.holder.add(g); if (e.lite) e.lite.visible = false;
+    car = g;
     if (tab === 'susp') refresh(false);                  // max. Tieferlegung des Autos anzeigen
+  }
+  // Teller auf das Auto drehen (kürzester Weg)
+  function rotateTo(i) {
+    const k = carousel.findIndex(e => e.i === i); if (k < 0) return;
+    let t = -slotAngle(k);
+    while (t - angle > Math.PI) t -= Math.PI * 2;
+    while (t - angle < -Math.PI) t += Math.PI * 2;
+    targetAngle = t;
   }
   // Vorschau höchstens einmal pro Bild neu aufbauen (Schieberegler/Farbrad feuern sehr oft)
   let restylePending = false;
@@ -124,7 +174,11 @@ export function createShowroom(o) {
   const content = $('.sr-content');
 
   const confirmLeave = () => !hasPending() || (typeof confirm !== 'function') || confirm('Ungespeicherte Tuning-Änderungen verwerfen?');
-  function goTo(i) { view = i; loadState(); refresh(true); }
+  function goTo(i) {
+    if (i === view && car) return;
+    releaseFull(entryOf(view)); car = null;
+    view = i; loadState(); rotateTo(i); idle = 0; refresh(true);
+  }
   function step(d) {
     if (!confirmLeave()) return;
     const l = list(), at = Math.max(0, l.indexOf(view));
@@ -153,6 +207,7 @@ export function createShowroom(o) {
     const sets = allSetups(), cur = getSetups(sets, view, saved); cur.slots[cur.active] = saved; sets[view] = cur; o.db.set('carSetups', sets);
     if (perfChanges(lvSaved, lvDraft).length) { o.setLevels(view, Object.assign({}, lvDraft)); lvSaved = Object.assign({}, lvDraft); }
     o.onStyleChanged?.(view, saved);
+    const ce = entryOf(view); if (ce) ce.dirty = true;
     o.sfx?.coin?.();
     o.message(cost ? `TUNING GESPEICHERT · −${fmt(cost)} CR` : 'TUNING GESPEICHERT');
     refresh(false);
@@ -166,6 +221,7 @@ export function createShowroom(o) {
     saved = normalizeStyle(cur.slots[n]); draft = clone(saved); lvDraft = Object.assign({}, lvSaved);
     const styles = allStyles(); styles[view] = saved; o.db.set('carStyle', styles);
     o.onStyleChanged?.(view, saved);
+    const ce = entryOf(view); if (ce) ce.dirty = true;
     previewStyle(); o.message(`SETUP ${n + 1} GELADEN`); refresh(false);
   }
 
@@ -307,7 +363,7 @@ export function createShowroom(o) {
     mode = m; tab = 'paint';
     const l = list();
     view = at !== undefined && l.includes(at) ? at : l.includes(o.chosen()) ? o.chosen() : l[0];
-    loadState(); refresh(true);
+    loadState(); buildRing(); refresh(true);
     el.classList.toggle('shop', mode === 'shop');
   }
   return {
@@ -322,16 +378,17 @@ export function createShowroom(o) {
     refresh: () => open && refresh(false),
     resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); requestAnimationFrame(measure); },
     render(dt) {
-      idle += dt;
-      if (!dragging && idle > 2.5) spin += dt * .22;
-      table.rotation.y = spin;
-      if (car && car.userData.pop < 1) { car.userData.pop = Math.min(1, car.userData.pop + dt * 3.5); const e = 1 - Math.pow(1 - car.userData.pop, 3); car.scale.setScalar(.001 + e * .999); }
+      idle += dt; clock += dt;
+      angle += (targetAngle - angle) * (1 - Math.exp(-dt * 3.2));          // Teller dreht weich zum gewählten Auto
+      table.rotation.y = angle;
+      if (!dragging && idle > 3) yaw += (.55 + Math.sin(clock * .25) * .3 - yaw) * (1 - Math.exp(-dt * .8));   // langsames Schwenken
+      spot.material.color.setHSL(.53, 1, .55 + Math.sin(clock * 3) * .08);
       discRing.material.color.setHSL(.2, 1, .5 + Math.sin(performance.now() * .002) * .06);
       const W = innerWidth, H = innerHeight, tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       const fitW = 2.7 / (tv * camera.aspect * frame.w), fitH = 1.25 / (tv * frame.h);
       const d = Math.max(fitW, fitH) * (dist / 9);
-      camera.position.set(Math.sin(yaw) * d, .75 + Math.sin(pitch) * d, Math.cos(yaw) * d);
-      camera.lookAt(0, .7, 0);
+      camera.position.set(Math.sin(yaw) * d, .75 + Math.sin(pitch) * d, R + Math.cos(yaw) * d);
+      camera.lookAt(0, .7, R);
       camera.setViewOffset(W, H, (.5 - frame.cx) * W, (.5 - frame.cy) * H, W, H);
       const exp = renderer.toneMappingExposure; renderer.toneMappingExposure = 1.05;
       renderer.render(scene, camera);
