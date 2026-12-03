@@ -120,9 +120,13 @@ export function attachNitroFlames(player) {
   // Ein Licht, das Straße und Heck anstrahlt (immer vorhanden, damit beim Einschalten keine Shader neu übersetzt werden)
   const light = new THREE.PointLight(colors.glow, 0, 9, 2);
   light.position.set(0, tips[0].pos.y + .2, tips[0].pos.z + .8);
-  group.add(light);
+  // Licht direkt am Auto (nicht in der Flammen-Gruppe): bleibt immer Teil der Szene -> Lichtanzahl ändert sich beim Nitro nie
+  if (player.userData.nitroLight) player.remove(player.userData.nitroLight);
+  player.add(light); player.userData.nitroLight = light;
   group.userData = { materials, light, level: 0, pipes: group.children.filter(c => c.isGroup) };
-  group.visible = false;
+  // Gruppe bleibt immer sichtbar (Flammen nur winzig/unsichtbar): Flammen-Shader sind schon übersetzt, wenn Nitro startet
+  group.visible = true;
+  for (const pipe of group.userData.pipes) { pipe.userData.outer.scale.set(1, 1, .0001); pipe.userData.inner.scale.set(1, 1, .0001); }
   player.add(group);
   player.userData.nitroFlames = group;
   console.log(`Nitro-Flammen: ${tips.length} ${exhaust ? 'Auspuff' : 'Plasma-Düsen (kein Auspuff im Modell)'}`);
@@ -135,8 +139,14 @@ export function updateNitroFlames(player, active, dt, time) {
   if (!group) return;
   const u = group.userData;
   u.level = THREE.MathUtils.clamp(u.level + (active ? dt * 9 : -dt * 6), 0, 1);
-  group.visible = u.level > .001;
-  if (!group.visible) { u.light.intensity = 0; return; }
+  if (u.level <= .001) {
+    if (u.off) return;                       // schon aus
+    u.off = true; u.light.intensity = 0;
+    for (const m of u.materials) m.uniforms.uIntensity.value = 0;
+    for (const pipe of u.pipes) { pipe.userData.outer.scale.z = .0001; pipe.userData.inner.scale.z = .0001; pipe.userData.glow.material.opacity = 0; }
+    return;
+  }
+  u.off = false;
   for (const m of u.materials) { m.uniforms.uTime.value = time; m.uniforms.uIntensity.value = u.level; }
   for (const pipe of u.pipes) {
     const { outer, inner, glow, baseLen } = pipe.userData;

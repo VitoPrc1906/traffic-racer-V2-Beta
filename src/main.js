@@ -871,8 +871,22 @@ function endRun(title,text){if(/BUSTED/.test(title))sfx.busted();else if(/TIME/.
 /* VERKEHR-POOL: entfernte Autos werden wiederverwendet statt jedes Mal neu kopiert */
 const trafficPool=new Map(),TRAFFIC_KEYS=['lane','targetLane','behavior','aiTimer','v','overtaken','nearMiss','jumped','queued','laneChanger','twoWay'];
 function releaseTraffic(v){scene.remove(v);const i=v.userData.modelIndex;if(i===undefined)return;let p=trafficPool.get(i);if(!p)trafficPool.set(i,p=[]);if(p.length<4)p.push(v)}
+/* VERKEHRSFARBEN: helle, gut sichtbare Lacke statt der Originalfarben (kein Schwarz/Dunkel mehr, das man nicht sieht) */
+const TRAFFIC_COLORS=[0xf4f4f2,0xc9ced6,0xd8232a,0xffc21a,0xff7a1a,0x3fa9ff,0x2fbf71,0xff5fa8,0x22d3e6,0x9b8cff,0xe8dcc0,0x8fe03a];
+const trafficPaintCache=new Map();
+function mainPaintName(v){/* Hauptlack = Lack-Material mit der größten Fläche (beim Drag-Coupé ist das z. B. Paint_Black) */
+  if(v.userData.mainPaint!==undefined)return v.userData.mainPaint;const cnt={};
+  v.traverse(o=>{if(!o.isMesh)return;const ms=o.userData.origMats||(Array.isArray(o.material)?o.material:[o.material]);const n=(o.geometry.index||o.geometry.attributes.position).count;
+    if(o.geometry.groups.length&&ms.length>1)o.geometry.groups.forEach(g=>{const m=ms[g.materialIndex];if(m&&/^paint/i.test(m.name||''))cnt[m.name]=(cnt[m.name]||0)+g.count});
+    else{const m=ms[0];if(m&&/^paint/i.test(m.name||''))cnt[m.name]=(cnt[m.name]||0)+n}});
+  let best=null,bc=-1;for(const k in cnt)if(cnt[k]>bc){bc=cnt[k];best=k}return v.userData.mainPaint=best}
+function paintTraffic(v){const c=TRAFFIC_COLORS[Math.floor(Math.random()*TRAFFIC_COLORS.length)];const main=mainPaintName(v);
+  v.traverse(o=>{if(!o.isMesh||!o.material)return;const arr=Array.isArray(o.material);if(!o.userData.origMats)o.userData.origMats=arr?o.material.slice():[o.material];let ch=false;
+    const next=o.userData.origMats.map(m=>{if(!m||m.name!==main)return m;const k=m.uuid+'|'+c;let n=trafficPaintCache.get(k);
+      if(!n){n=m.clone();n.color.setHex(c);if(n.metalness!==undefined)n.metalness=Math.min(n.metalness,.55);if(n.roughness!==undefined)n.roughness=Math.max(n.roughness,.25);trafficPaintCache.set(k,n)}ch=true;return n});
+    if(ch)o.material=arr?next:next[0]})}
 async function getTrafficCar(i){const p=trafficPool.get(i);let v=p&&p.pop();if(!v){v=await loadTrafficModel(i);v.userData.modelIndex=i;v.userData.baseScale=v.scale.x;v.userData.baseRotY=v.rotation.y}
-  v.scale.setScalar(v.userData.baseScale);v.rotation.set(0,v.userData.baseRotY,0);v.position.y=0;v.visible=true;TRAFFIC_KEYS.forEach(k=>delete v.userData[k]);return v}
+  paintTraffic(v);v.scale.setScalar(v.userData.baseScale);v.rotation.set(0,v.userData.baseRotY,0);v.position.y=0;v.visible=true;TRAFFIC_KEYS.forEach(k=>delete v.userData[k]);return v}
 /* VORLADEN: alle Automodelle im Hintergrund laden, Texturen hochladen und Shader übersetzen -> kein Hänger, wenn ein Autotyp zum ersten Mal auftaucht */
 const warmedModels=new Set(),nextFrame=()=>new Promise(r=>requestAnimationFrame(()=>r())),pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function warmModel(i){if(warmedModels.has(i))return;warmedModels.add(i);try{const v=await getTrafficCar(i);const tex=new Set();v.traverse(o=>{if(o.isMesh)[].concat(o.material).forEach(m=>{if(m)for(const k in m){const x=m[k];if(x&&x.isTexture)tex.add(x)}})});
