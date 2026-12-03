@@ -1085,11 +1085,11 @@ document.querySelectorAll('[data-weather]').forEach(b=>b.onclick=()=>{atmo.setWe
 atmo.setWeather(WEATHERS[db.get('weather','day')]?db.get('weather','day'):'day');renderWeather();
 /* CODES: im Optionen-Menü einlösbar, jeder Code einmal. Gespeichert als Hash (Code steht nicht im Klartext im Quelltext). Eingelöst: trv_redeemedCodes */
 {const vs=document.querySelector('.hub-brand small');if(vs&&typeof __BUILD__!=='undefined')vs.textContent+=' · V '+__BUILD__;}/* Versionsstempel */
-const REDEEM_CODES={ed864167:{credits:1000000},c5708ab4:{credits:1000000}};
+const REDEEM_CODES={ed864167:{credits:1000000,reuse:true},c5708ab4:{credits:1000000,reuse:true}};/* reuse: Entwickler-Codes, beliebig oft einlösbar */
 const codeHash=s=>{let x=0x811c9dc5;for(const c of s){x^=c.charCodeAt(0);x=Math.imul(x,16777619)>>>0}return x.toString(16)};
 function redeemCode(){const inp=$('codeInput'),raw=(inp.value||'').trim().toLowerCase().replace(/\s+/g,'');if(!raw)return;const h=codeHash(raw),c=REDEEM_CODES[h],used=db.get('redeemedCodes',{});
   if(!c){$('codeHint').textContent='❌ Ungültiger Code';sfx.warning?.();return}
-  if(used[h]){$('codeHint').textContent='⚠ Dieser Code wurde schon eingelöst';return}
+  if(used[h]&&!c.reuse){$('codeHint').textContent='⚠ Dieser Code wurde schon eingelöst';return}
   used[h]=Date.now();db.set('redeemedCodes',used);credits+=c.credits;db.set('credits',credits);$('coins').textContent=credits;$('wallet').textContent=credits;inp.value='';
   const txt='🎁 CODE EINGELÖST: +'+c.credits.toLocaleString('de-DE')+' CREDITS';$('codeHint').textContent='✓ '+txt.slice(3);message(txt);sfx.reward?.(3)}
 /* Verkehrsrichtung umgeschaltet: stehengebliebene Autos des letzten Rennens entfernen (sonst zeigt der Hintergrund noch die alte Richtung) */
