@@ -5,6 +5,7 @@
 //
 // Koordinaten wie im Spiel: Spieler fest bei z = 5, Welt läuft mit +move auf ihn zu, Spuren x = -4.8 / 0 / 4.8.
 import * as THREE from 'three';
+import { audioOutput } from './sound.js';
 
 const LANES = [-4.8, 0, 4.8];
 const STAR_HEAT = [10, 30, 55, 80, 100];          // Hitze ab der 1..5 Sterne gelten
@@ -26,16 +27,16 @@ function makeGlowTexture() {
 function createSiren(isMuted) {
   let ctx = null, osc = null, osc2 = null, gain = null, filter = null;
   function ensure() {
-    if (ctx || typeof window === 'undefined') return;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    ctx = new AC();
+    if (ctx) return;
+    const out = audioOutput();               // gemeinsamer Audio-Ausgang (ein Stumm-Schalter für alles)
+    if (!out) return;
+    ctx = out.ctx;
     gain = ctx.createGain(); gain.gain.value = 0;
     filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 2600;
     osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 700;
     osc2 = ctx.createOscillator(); osc2.type = 'square'; osc2.frequency.value = 702;
     const g2 = ctx.createGain(); g2.gain.value = .35;
-    osc.connect(filter); osc2.connect(g2); g2.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+    osc.connect(filter); osc2.connect(g2); g2.connect(filter); filter.connect(gain); gain.connect(out.destination);
     osc.start(); osc2.start();
   }
   return {
@@ -53,7 +54,7 @@ function createSiren(isMuted) {
       osc2.frequency.setTargetAtTime(f * 1.004, ctx.currentTime, .02);
     },
     silence() { if (ctx) gain.gain.setTargetAtTime(0, ctx.currentTime, .05); },
-    suspend() { if (ctx && ctx.state === 'running') ctx.suspend(); }
+    suspend() {}
   };
 }
 
@@ -64,7 +65,7 @@ function hudRefs() {
   return { radar: q('copRadar'), wanted: q('wanted'), stars: q('wantedStars'), bust: q('bustbar'), escape: q('escapebar'), flash: q('policeFlash'), toast: q('toast') };
 }
 
-export function createPoliceSystem({ scene, loadCarModel, message, onReward, isMuted, spinWheels }) {
+export function createPoliceSystem({ scene, loadCarModel, message, onReward, isMuted, spinWheels, onEvent }) {
   const glowTex = makeGlowTexture();
   const siren = createSiren(isMuted);
   const hud = hudRefs();
@@ -191,6 +192,7 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
       scene.add(strip); group.strip = strip;
     } catch (e) { console.error('Straßensperre konnte nicht geladen werden', e); }
     finally { loading--; }
+    onEvent?.('roadblock');
     message?.(withSpikes ? '⚠ STRASSENSPERRE + NAGELBAND – SPRING!' : '⚠ STRASSENSPERRE VORAUS – NIMM DIE LÜCKE!');
   }
 
@@ -285,7 +287,7 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     let st = stars();
     if (st > 0) pursuitStars = Math.max(pursuitStars, st);
     st = stars();
-    if (st > lastStars) { message?.(`🚨 FAHNDUNGSSTUFE ${'★'.repeat(st)}`); if (hud?.wanted) { hud.wanted.classList.remove('pulse'); void hud.wanted.offsetWidth; hud.wanted.classList.add('pulse'); } }
+    if (st > lastStars) { message?.(`🚨 FAHNDUNGSSTUFE ${'★'.repeat(st)}`); onEvent?.('star'); if (hud?.wanted) { hud.wanted.classList.remove('pulse'); void hud.wanted.offsetWidth; hud.wanted.classList.add('pulse'); } }
     lastStars = st;
 
     // Streifenwagen nachschicken
