@@ -1,4 +1,4 @@
-import * as THREE from 'three';import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';import { buildAmalfiCoast, scrollCoast } from './coastEnvironment.js';import { scrollWorld, disposeWorld } from './worldKit.js';import { buildGreenHighway, GREEN_HORIZON } from './worlds/greenHighway.js';import { buildSnowMountains, SNOW_HORIZON } from './worlds/snowMountains.js';import { buildDesertRun, DESERT_HORIZON } from './worlds/desertRun.js';import { buildNeonCity, NEON_HORIZON } from './worlds/neonCity.js';import './style.css';
+import * as THREE from 'three';import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';import { buildAmalfiCoast, scrollCoast } from './coastEnvironment.js';import { scrollWorld, disposeWorld } from './worldKit.js';import { buildGreenHighway, GREEN_HORIZON } from './worlds/greenHighway.js';import { buildSnowMountains, SNOW_HORIZON } from './worlds/snowMountains.js';import { buildDesertRun, DESERT_HORIZON } from './worlds/desertRun.js';import { buildNeonCity, NEON_HORIZON } from './worlds/neonCity.js';import { attachNitroFlames, updateNitroFlames } from './nitroFlames.js';import './style.css';
 const $=id=>document.getElementById(id),db={get(k,d){try{return JSON.parse(localStorage.getItem('trv_'+k))??d}catch{return d}},set(k,v){localStorage.setItem('trv_'+k,JSON.stringify(v))}};
 const cars=[
 ['HYPERCAR',0xe8edf4,0,1.55,'hypercar.glb'],
@@ -111,6 +111,7 @@ let playerLaneX=0;
 let player=makeCar(cars[chosen][1]);
 player.position.set(curveX(5)+playerLaneX,0,5);
 scene.add(player);
+attachNitroFlames(player);
 
 
 const coastLoader=new GLTFLoader();
@@ -205,6 +206,7 @@ async function setPlayerCar(index){
     const oldPlayer=player;
     scene.add(replacement);
     player=replacement;
+    attachNitroFlames(player);
     scene.remove(oldPlayer);
     console.log('Fahrzeug geladen:',cars[index][0]);
   }catch(error){
@@ -1060,5 +1062,5 @@ if(lateralGap>=2.3&&lateralGap<3.8&&longitudinalGap<3.0&&!v.userData.nearMiss){
   chargeNitro(12);
   awardCredits(150,'NEAR MISS +150');
 }
-if(lateralGap<2.3&&longitudinalGap<3.0){if(jumpHeight>1.65&&!v.userData.jumped&&jumpTargets<1){v.userData.jumped=true;jumpTargets++;chargeNitro(22);awardCredits(300,'AIR PASS +300');continue;}if(jumpHeight>1.65&&v.userData.jumped)continue;playing=false;best=Math.max(best,Math.floor(score));db.set('best',best);$('best').textContent=best;$('menu').classList.remove('hidden');$('menu').querySelector('h1').innerHTML='RACE<br><em>OVER.</em>';$('menu').querySelector('p').textContent='Score: '+Math.floor(score);$('start').textContent='NOCHMAL FAHREN';break}}$('score').textContent=Math.floor(score);$('speed').textContent=Math.floor(velocity);nitroDisplay=THREE.MathUtils.lerp(nitroDisplay,nitro,1-Math.exp(-4.5*dt));if(Math.abs(nitroDisplay-nitro)<.08)nitroDisplay=nitro;$('nitrobar').style.width=nitroDisplay+'%'}if(!playing){player.rotation.y=Math.sin(t*.00042)*.075;}camera.fov=THREE.MathUtils.lerp(camera.fov,playing&&boost&&nitro>0?67:58,dt*2.8);camera.updateProjectionMatrix();camera.position.x=THREE.MathUtils.lerp(camera.position.x,curveX(5)+playerLaneX*.25,dt*2.5);camera.lookAt(curveX(-17)+playerLaneX*.16,1.15,-17);renderer.render(scene,camera)}
+if(lateralGap<2.3&&longitudinalGap<3.0){if(jumpHeight>1.65&&!v.userData.jumped&&jumpTargets<1){v.userData.jumped=true;jumpTargets++;chargeNitro(22);awardCredits(300,'AIR PASS +300');continue;}if(jumpHeight>1.65&&v.userData.jumped)continue;playing=false;best=Math.max(best,Math.floor(score));db.set('best',best);$('best').textContent=best;$('menu').classList.remove('hidden');$('menu').querySelector('h1').innerHTML='RACE<br><em>OVER.</em>';$('menu').querySelector('p').textContent='Score: '+Math.floor(score);$('start').textContent='NOCHMAL FAHREN';break}}$('score').textContent=Math.floor(score);$('speed').textContent=Math.floor(velocity);nitroDisplay=THREE.MathUtils.lerp(nitroDisplay,nitro,1-Math.exp(-4.5*dt));if(Math.abs(nitroDisplay-nitro)<.08)nitroDisplay=nitro;$('nitrobar').style.width=nitroDisplay+'%'}if(!playing){player.rotation.y=Math.sin(t*.00042)*.075;}camera.fov=THREE.MathUtils.lerp(camera.fov,playing&&boost&&nitro>0?67:58,dt*2.8);camera.updateProjectionMatrix();camera.position.x=THREE.MathUtils.lerp(camera.position.x,curveX(5)+playerLaneX*.25,dt*2.5);camera.lookAt(curveX(-17)+playerLaneX*.16,1.15,-17);updateNitroFlames(player,playing&&boost&&nitro>0,dt,t/1000);renderer.render(scene,camera)}
 requestAnimationFrame(animate);function resizeGame(){const w=window.innerWidth,h=window.innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.domElement.style.width='100vw';renderer.domElement.style.height='100vh'}addEventListener('resize',resizeGame);resizeGame();$('carname').textContent=cars[chosen][0];
