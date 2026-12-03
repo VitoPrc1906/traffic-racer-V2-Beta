@@ -108,6 +108,21 @@ export function buildPeriodicTerrain({ period, left, right, rowStep = 3, heightF
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = 'world-terrain';
   mesh.receiveShadow = true;
+  // Exakte Höhe des gezeichneten Dreiecksnetzes (für Bäume/Häuser), s periodisch
+  const H = geo.attributes.position.array;
+  const rowLen = period / rows;
+  mesh.userData.sampleY = (s, d) => {
+    s = ((s % period) + period) % period;
+    const r = Math.min(rows - 1, Math.floor(s / rowLen));
+    const v = s / rowLen - r;
+    let lo = 0, hi = cols - 1;
+    if (d <= ds[0]) { lo = 0; hi = 1; } else if (d >= ds[cols - 1]) { lo = cols - 2; hi = cols - 1; }
+    else while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ds[mid] <= d) lo = mid; else hi = mid; }
+    const u = Math.min(1, Math.max(0, (d - ds[lo]) / (ds[lo + 1] - ds[lo])));
+    const h = (rr, cc) => H[((rr) * cols + cc) * 3 + 1];
+    const h00 = h(r, lo), h10 = h(r, lo + 1), h01 = h(r + 1, lo), h11 = h(r + 1, lo + 1);
+    return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
+  };
   return mesh;
 }
 
@@ -266,7 +281,7 @@ export function verifyCorridor(tile) {
 }
 
 // Wurzel mit zwei scrollenden Kacheln + statischen Teilen (Himmel, Wasser)
-export function makeWorldRoot(tile, period, statics = [], uniforms = []) {
+export function makeWorldRoot(tile, period, statics = [], uniforms = [], updaters = []) {
   const root = new THREE.Group();
   root.name = 'world-root';
   const tiles = [tile, tile.clone()];
@@ -274,7 +289,7 @@ export function makeWorldRoot(tile, period, statics = [], uniforms = []) {
   tiles[1].position.z = 100 - period;
   tiles.forEach(t => root.add(t));
   statics.forEach(o => root.add(o));
-  root.userData = { tiles, period, uniforms };
+  root.userData = { tiles, period, uniforms, updaters, lastTime: 0 };
   return root;
 }
 
@@ -286,7 +301,10 @@ export function scrollWorld(root, move) {
     if (t.position.z - period > 60) t.position.z -= period * tiles.length;
   }
   const now = performance.now() / 1000;
+  const dt = root.userData.lastTime ? Math.min(.05, now - root.userData.lastTime) : 0;
+  root.userData.lastTime = now;
   for (const u of uniforms) { u.uOffset.value += move; u.uTime.value = now; }
+  for (const fn of root.userData.updaters || []) fn(move, dt, now);
 }
 
 export function disposeWorld(root) {
@@ -296,4 +314,40 @@ export function disposeWorld(root) {
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     for (const mt of mats) if (!seen.has(mt)) { seen.add(mt); mt.map?.dispose?.(); mt.dispose(); }
   });
+}
+
+// Partikel (Schneefall o. Ä.) in einem Kasten um die Kamera; fließen mit der Fahrt mit.
+export function makeParticles({ count = 1800, box = [-60, 60, 0, 40, -130, 25], size = .16, color = 0xffffff, fall = 2.2, sway = .6, opacity = .9 }) {
+  const [x0, x1, y0, y1, z0, z1] = box;
+  const rng = mulberry32(99);
+  const pos = new Float32Array(count * 3), phase = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    pos[i * 3] = x0 + rng() * (x1 - x0); pos[i * 3 + 1] = y0 + rng() * (y1 - y0); pos[i * 3 + 2] = z0 + rng() * (z1 - z0);
+    phase[i] = rng() * 6.28;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  // runder, weicher Punkt (ohne DOM)
+  const S = 32, data = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const r = Math.hypot(x - S / 2 + .5, y - S / 2 + .5) / (S / 2);
+    data.set([255, 255, 255, Math.round(255 * Math.max(0, 1 - r) ** 1.5)], (y * S + x) * 4);
+  }
+  const tex = new THREE.DataTexture(data, S, S); tex.needsUpdate = true; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
+  const mat = new THREE.PointsMaterial({ color, size, map: tex, transparent: true, opacity, depthWrite: false, sizeAttenuation: true });
+  const points = new THREE.Points(geo, mat);
+  points.name = 'world-particles';
+  points.frustumCulled = false;
+  const update = (move, dt, now) => {
+    for (let i = 0; i < count; i++) {
+      let y = pos[i * 3 + 1] - fall * dt * (.7 + .6 * ((i * 7919) % 100) / 100);
+      let z = pos[i * 3 + 2] + move;
+      if (y < y0) y += (y1 - y0);
+      if (z > z1) z -= (z1 - z0);
+      pos[i * 3] += Math.sin(now * 1.3 + phase[i]) * sway * dt;
+      pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+    }
+    geo.attributes.position.needsUpdate = true;
+  };
+  return { points, update };
 }

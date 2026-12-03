@@ -1,4 +1,4 @@
-import * as THREE from 'three';import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';import { buildAmalfiCoast, scrollCoast } from './coastEnvironment.js';import { scrollWorld, disposeWorld } from './worldKit.js';import { buildGreenHighway, GREEN_HORIZON } from './worlds/greenHighway.js';import './style.css';
+import * as THREE from 'three';import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';import { buildAmalfiCoast, scrollCoast } from './coastEnvironment.js';import { scrollWorld, disposeWorld } from './worldKit.js';import { buildGreenHighway, GREEN_HORIZON } from './worlds/greenHighway.js';import { buildSnowMountains, SNOW_HORIZON } from './worlds/snowMountains.js';import './style.css';
 const $=id=>document.getElementById(id),db={get(k,d){try{return JSON.parse(localStorage.getItem('trv_'+k))??d}catch{return d}},set(k,v){localStorage.setItem('trv_'+k,JSON.stringify(v))}};
 const cars=[
 ['HYPERCAR',0xe8edf4,0,1.55,'hypercar.glb'],
@@ -389,7 +389,7 @@ if (!Number.isInteger(selectedMap) || selectedMap < 0 || selectedMap > 4) select
 let mapStaticObjects = [];
 const USE_LEGACY_COAST_SEA=false;
 // Neue Welten (World Kit). Karten ohne Eintrag nutzen weiter buildRebornLandmarks.
-const WORLD_BUILDERS={2:buildGreenHighway};
+const WORLD_BUILDERS={2:buildGreenHighway,4:buildSnowMountains};
 let worldEnvironment=null;
 function setWorldEnvironment(index){
   if(worldEnvironment){scene.remove(worldEnvironment);disposeWorld(worldEnvironment);worldEnvironment=null;}
@@ -685,7 +685,7 @@ function applyMap(index){
     {sky:0x090d25,soil:0x171827,road:0x171923,sun:0x7777ff,power:.65,near:65,far:290,fog:0x11152d},
     {sky:GREEN_HORIZON,soil:0x42633b,road:0x292e30,sun:0xfff0d5,power:2.5,near:140,far:560,fog:GREEN_HORIZON},
     {sky:0xe8b979,soil:0xc69b5d,road:0x51443a,sun:0xffd29b,power:2.5,near:90,far:360,fog:0xd8a86f},
-    {sky:0xb9cbd9,soil:0xd5e0e7,road:0x414b54,sun:0xe2efff,power:1.8,near:75,far:300,fog:0xb9cbd9}
+    {sky:SNOW_HORIZON,soil:0xd5e0e7,road:0x414b54,sun:0xf1f5ff,power:2.1,near:120,far:560,fog:SNOW_HORIZON}
   ];
   const cfg=settings[index];
 

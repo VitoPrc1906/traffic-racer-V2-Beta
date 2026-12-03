@@ -146,7 +146,8 @@ export function buildGreenHighway() {
     if (y0 < 0 && d > 30) continue;
     if (slopeAt(s, d) > 1.3) continue;
     if (!freeOfFarms(s, d, 3)) continue;
-    const y = Math.min(y0, heightFn(s, d + 1.5), heightFn(s, d - 1.5), heightFn(s + 1.5, d), heightFn(s - 1.5, d)) - .45;
+    const gy = terrain.userData.sampleY;
+    const y = Math.min(gy(s, d), gy(s, d + 1.5), gy(s, d - 1.5), gy(s + 1.5, d), gy(s - 1.5, d)) - .45;
     const near = Math.abs(d) < 140;
     const conifer = rng() < (d < 0 ? .72 : .45) + (y0 > 120 ? .25 : 0);
     if (conifer) {
@@ -167,14 +168,14 @@ export function buildGreenHighway() {
     const s = rng() * PERIOD, d = -(24 + rng() * 200);
     if (slopeAt(s, d) < .25 && rng() < .6) continue;
     const r = 1 + rng() * 3.5;
-    rocks.push({ x: d, y: heightFn(s, d) + r * .2, z: -s, sx: r * 1.3, sy: r * .8, sz: r, rotY: rng() * 6.28, color: 0x8a8a84, shade: .75 + rng() * .35 });
+    rocks.push({ x: d, y: terrain.userData.sampleY(s, d) + r * .2, z: -s, sx: r * 1.3, sy: r * .8, sz: r, rotY: rng() * 6.28, color: 0x8a8a84, shade: .75 + rng() * .35 });
   }
   for (let i = 0; i < 260; i++) {
     const s = rng() * PERIOD, side = rng() < .5 ? -1 : 1, d = side * (17 + rng() * 40);
     if (lakeMask(s, d) > 0 || !freeOfFarms(s, d, 2)) continue;
     const r = .8 + rng() * 1.1;
     if (Math.abs(d) - r * 1.2 < CORRIDOR_HALF + 1) continue;
-    bushes.push({ x: d, y: heightFn(s, d) + r * .35, z: -s, sx: r * 1.2, sy: r * .8, sz: r, rotY: rng() * 6.28, color: rng() < .2 ? 0xd9d2b8 : 0x3d6a2a, shade: .8 + rng() * .35 });
+    bushes.push({ x: d, y: terrain.userData.sampleY(s, d) + r * .35, z: -s, sx: r * 1.2, sy: r * .8, sz: r, rotY: rng() * 6.28, color: rng() < .2 ? 0xd9d2b8 : 0x3d6a2a, shade: .8 + rng() * .35 });
   }
 
   const tile = new THREE.Group();
