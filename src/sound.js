@@ -279,3 +279,24 @@ export function setMusicLevel(level) {
 }
 export function setMusicEnabled(on) { musicOn = !!on; if (music) setMusicLevel(musicLevel); }
 export function _musicTick() { musicTick(); }
+
+// ---------- Wetter ----------
+let rainNode = null;
+export function setRain(level) {
+  if (!ensure()) return;
+  if (!rainNode) {
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7000;
+    const g = ctx.createGain(); g.gain.value = 0;
+    src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(master); src.start();
+    rainNode = g;
+  }
+  rainNode.gain.setTargetAtTime(level * .09, now(), .8);
+}
+export function thunder() {
+  if (!ensure()) return;
+  noise(2.8, .7, { type: 'lowpass', f0: 420, f1: 60, q: .6, attack: .05 });
+  noise(.5, .35, { type: 'lowpass', f0: 1600, f1: 200, q: .5 });
+  tone('sine', 55, 32, 2.2, .35, { attack: .08 });
+}

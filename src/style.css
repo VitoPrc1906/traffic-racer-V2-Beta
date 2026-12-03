@@ -261,3 +261,4 @@ body.garage-3d #garageScreen{background:linear-gradient(90deg,transparent 35%,#0
 body.garage-3d #garageScreen section{width:min(470px,calc(100vw - 28px))!important;max-height:calc(100vh - 30px);overflow-y:auto}
 body.garage-3d #garageScreen .car-grid{grid-template-columns:repeat(2,1fr)}
 @media(max-width:700px){body.garage-3d #garageScreen{background:linear-gradient(180deg,transparent 30%,#050a12dd 55%);align-items:end;justify-items:center;padding:0 0 10px}body.garage-3d #garageScreen section{max-height:58vh}.swatches{grid-template-columns:repeat(3,1fr)}}
+.modes.weather{margin:0 0 12px}.modes.weather button{font-size:9px}
