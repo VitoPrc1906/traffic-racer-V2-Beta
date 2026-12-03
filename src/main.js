@@ -1082,6 +1082,7 @@ function renderWeather(){document.querySelectorAll('[data-weather]').forEach(b=>
 document.querySelectorAll('[data-weather]').forEach(b=>b.onclick=()=>{atmo.setWeather(b.dataset.weather);db.set('weather',b.dataset.weather);renderWeather()});
 atmo.setWeather(WEATHERS[db.get('weather','day')]?db.get('weather','day'):'day');renderWeather();
 /* CODES: im Optionen-Menü einlösbar, jeder Code einmal. Gespeichert als Hash (Code steht nicht im Klartext im Quelltext). Eingelöst: trv_redeemedCodes */
+{const vs=document.querySelector('.hub-brand small');if(vs&&typeof __BUILD__!=='undefined')vs.textContent+=' · V '+__BUILD__;}/* Versionsstempel */
 const REDEEM_CODES={ed864167:{credits:1000000}};
 const codeHash=s=>{let x=0x811c9dc5;for(const c of s){x^=c.charCodeAt(0);x=Math.imul(x,16777619)>>>0}return x.toString(16)};
 function redeemCode(){const inp=$('codeInput'),raw=(inp.value||'').trim().toLowerCase().replace(/\s+/g,'');if(!raw)return;const h=codeHash(raw),c=REDEEM_CODES[h],used=db.get('redeemedCodes',{});
