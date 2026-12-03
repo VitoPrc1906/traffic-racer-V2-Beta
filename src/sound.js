@@ -77,7 +77,12 @@ function buildEngine() {
   const g1 = ctx.createGain(); g1.gain.value = .5; const g2 = ctx.createGain(); g2.gain.value = .35; const g3 = ctx.createGain(); g3.gain.value = .25;
   o1.connect(g1); o2.connect(g2); o3.connect(g3); g1.connect(comb); g2.connect(comb); g3.connect(comb);
   comb.connect(shaper); shaper.connect(lp);
-  const iceGain = ctx.createGain(); iceGain.gain.value = 1; lp.connect(iceGain); iceGain.connect(out);
+  // Blubbern: Lautstärke im Takt der Zündungen modulieren (V8-Bollern, Boxer-Brabbeln)
+  const am = ctx.createGain(); am.gain.value = 1;
+  const lfo = ctx.createOscillator(); lfo.type = 'sine'; const lfoG = ctx.createGain(); lfoG.gain.value = 0; lfo.connect(lfoG); lfoG.connect(am.gain);
+  const iceGain = ctx.createGain(); iceGain.gain.value = 1; lp.connect(am); am.connect(iceGain); iceGain.connect(out);
+  // Kompressor-Heulen (Drag)
+  const sc = ctx.createOscillator(); sc.type = 'triangle'; const scg = ctx.createGain(); scg.gain.value = 0; sc.connect(scg); scg.connect(out);
   // Turbo-Pfeifen (nur Autos mit Turbo)
   const tb = ctx.createOscillator(); tb.type = 'sine';
   const tbg = ctx.createGain(); tbg.gain.value = 0; tb.connect(tbg); tbg.connect(out);
@@ -96,26 +101,29 @@ function buildEngine() {
   const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.Q.value = 1.4; nf.frequency.value = 900;
   const ng = ctx.createGain(); ng.gain.value = 0;
   nitro.connect(nf); nf.connect(ng); ng.connect(master);
-  [o1, o2, o3, e1, e2, wind, nitro, tb].forEach(n => n.start());
-  engine = { shaper, g1, g2, g3, tb, tbg, profileKey: '', out, lp, o1, o2, o3, iceGain, e1, e2, eg, wg, wf, ng, nf, gear: 1, rpm: 900, electric: false, lastBoost: false };
+  [o1, o2, o3, e1, e2, wind, nitro, tb, lfo, sc].forEach(n => n.start());
+  engine = { shaper, g1, g2, g3, tb, tbg, am, lfo, lfoG, sc, scg, P: null, lastR: 0, gearT: [], profileKey: '', out, lp, o1, o2, o3, iceGain, e1, e2, eg, wg, wf, ng, nf, gear: 1, rpm: 900, electric: false, lastBoost: false };
   return engine;
 }
 
 // Jeden Frame: speed in km/h, topSpeed = Höchstgeschwindigkeit des Autos, boost = Nitro aktiv, running = Rennen läuft
 // Motor-Charakter je Auto. pitch: Tonhöhe, sub: Bass-Anteil, bright: Filter, grit: Verzerrung, turbo: Pfeifen, pops: Fehlzündungen, smooth: weniger Rauheit
+// Motor-Charakter je Auto (Reihenfolge wie cars in main.js).
+// cyl: Zylinder (Zündfrequenz) · idle/red: Leerlauf/Drehzahlgrenze · gears: Gänge · harm: Oberton-Verhältnis · lump/lumpRate: Blubbern (Tiefe, Takt je Zündung)
+// sub: Bass · bright: Helligkeit · grit: Verzerrung · q: Ansaug-Resonanz · turbo/bov: Turbo-Pfeifen / Abblasventil · whine: Kompressor · pops/crackle: Fehlzündungen beim Schalten / Gaswegnehmen
 export const ENGINE_PROFILES = [
-  { pitch: 1.0,  sub: .35, bright: 1.15, grit: 2.4, turbo: .5, pops: 1.0, smooth: 0 },  // HYPERCAR (Biturbo-V8)
-  { pitch: 1.32, sub: .2,  bright: 1.2,  grit: 2.0, turbo: 0,  pops: .7,  smooth: 0 },  // TRACK DAY (Hochdrehzahl-4-Zylinder)
-  { pitch: 1.12, sub: .28, bright: 1.25, grit: 2.2, turbo: 0,  pops: .8,  smooth: .2 }, // MID ENGINE (Boxer-6)
-  { pitch: .95,  sub: .3,  bright: 1.0,  grit: 2.6, turbo: .9, pops: 1.2, smooth: 0 },  // WIDEBODY (Reihen-6 Turbo)
-  { pitch: .68,  sub: .6,  bright: .75,  grit: 3.4, turbo: 0,  pops: 1.4, smooth: 0 },  // CLASSIC V8 (Blubbern)
-  { pitch: 1.0,  sub: 0,   bright: 1,    grit: 1,   turbo: 0,  pops: 0,   smooth: 1 },  // ELECTRIC
-  { pitch: 1.52, sub: .18, bright: 1.35, grit: 1.6, turbo: 0,  pops: .5,  smooth: .6 }, // V12 GRAND (glatt, hoch)
-  { pitch: 1.16, sub: .26, bright: 1.25, grit: 2.1, turbo: 0,  pops: .8,  smooth: .3 }, // TARGA (Boxer-6)
-  { pitch: 1.22, sub: .25, bright: 1.05, grit: 3.0, turbo: 1,  pops: 1.8, smooth: 0 },  // RALLY (4-Zylinder Turbo, Anti-Lag)
-  { pitch: .84,  sub: .45, bright: .95,  grit: 2.8, turbo: .4, pops: 1.0, smooth: 0 },  // SUPER SALOON (V8)
-  { pitch: .62,  sub: .7,  bright: .85,  grit: 3.8, turbo: .7, pops: 2.0, smooth: 0 },  // DRAG COUPE (großer V8, Kompressor)
-  { pitch: 1.38, sub: .15, bright: 1.1,  grit: 2.3, turbo: .6, pops: .9,  smooth: 0 }   // POCKET ROCKET (3-Zylinder Turbo)
+  { name: 'Biturbo-V8',        cyl: 8,  idle: 1000, red: 8500, gears: 7, harm: 2.0,  lump: .08, lumpRate: .5,  sub: .3,  bright: 1.25, grit: 2.6, q: 4,   turbo: .55, bov: .6, whine: 0,  pops: 1.0, crackle: .7,  smooth: 0 },   // HYPERCAR
+  { name: 'Sauger-4-Zylinder', cyl: 4,  idle: 1100, red: 9200, gears: 6, harm: 2.0,  lump: .05, lumpRate: .5,  sub: .14, bright: 1.45, grit: 2.2, q: 6.5, turbo: 0,   bov: 0,  whine: 0,  pops: .7,  crackle: .4,  smooth: 0 },   // TRACK DAY
+  { name: 'Boxer-6',           cyl: 6,  idle: 950,  red: 8800, gears: 7, harm: 1.5,  lump: .14, lumpRate: .5,  sub: .25, bright: 1.3,  grit: 2.0, q: 5,   turbo: 0,   bov: 0,  whine: 0,  pops: .8,  crackle: .5,  smooth: .2 },  // MID ENGINE
+  { name: 'Reihen-6 Turbo',    cyl: 6,  idle: 850,  red: 7500, gears: 6, harm: 1.5,  lump: .04, lumpRate: .5,  sub: .3,  bright: 1.0,  grit: 2.5, q: 3.5, turbo: .95, bov: 1,  whine: 0,  pops: 1.2, crackle: .9,  smooth: 0 },   // WIDEBODY
+  { name: 'Crossplane-V8',     cyl: 8,  idle: 750,  red: 6200, gears: 4, harm: 1.25, lump: .55, lumpRate: .25, sub: .65, bright: .7,  grit: 3.6, q: 2.5, turbo: 0,   bov: 0,  whine: 0,  pops: 1.4, crackle: 1.3, smooth: 0 },   // CLASSIC V8
+  { name: 'Elektro',           cyl: 0,  idle: 0,    red: 16000, gears: 1, harm: 2,   lump: 0,   lumpRate: 1,   sub: 0,   bright: 1,    grit: 1,   q: 1,   turbo: 0,   bov: 0,  whine: 0,  pops: 0,   crackle: 0,   smooth: 1 },   // ELECTRIC
+  { name: 'V12',               cyl: 12, idle: 900,  red: 8000, gears: 8, harm: 3.0,  lump: 0,   lumpRate: 1,   sub: .18, bright: 1.4,  grit: 1.6, q: 3,   turbo: 0,   bov: 0,  whine: 0,  pops: .4,  crackle: .3,  smooth: .6 },  // V12 GRAND
+  { name: 'Sauger-Boxer-6',    cyl: 6,  idle: 900,  red: 9000, gears: 7, harm: 1.5,  lump: .2,  lumpRate: .5,  sub: .22, bright: 1.35, grit: 2.2, q: 5.5, turbo: 0,   bov: 0,  whine: 0,  pops: .9,  crackle: .6,  smooth: .3 },  // TARGA
+  { name: 'Boxer-4 Turbo',     cyl: 4,  idle: 1000, red: 7500, gears: 6, harm: 1.5,  lump: .38, lumpRate: .5,  sub: .3,  bright: 1.0,  grit: 3.2, q: 3.5, turbo: 1,   bov: .9, whine: 0,  pops: 2.0, crackle: 1.6, smooth: 0 },   // RALLY (Anti-Lag)
+  { name: 'V8 Biturbo',        cyl: 8,  idle: 800,  red: 7200, gears: 8, harm: 1.25, lump: .3,  lumpRate: .25, sub: .45, bright: .95, grit: 2.9, q: 3,   turbo: .4,  bov: .3, whine: 0,  pops: 1.0, crackle: .8,  smooth: 0 },   // SUPER SALOON
+  { name: 'Big-Block Kompressor', cyl: 8, idle: 700, red: 6500, gears: 3, harm: 1.25, lump: .7,  lumpRate: .25, sub: .75, bright: .8,  grit: 4.0, q: 2.2, turbo: 0,   bov: 0,  whine: 1,  pops: 2.0, crackle: 1.4, smooth: 0 },   // DRAG COUPE
+  { name: '3-Zylinder Turbo',  cyl: 3,  idle: 950,  red: 6800, gears: 6, harm: 1.5,  lump: .28, lumpRate: .667, sub: .16, bright: 1.1, grit: 2.3, q: 4,   turbo: .65, bov: .6, whine: 0,  pops: .9,  crackle: .6,  smooth: 0 }    // POCKET ROCKET
 ];
 let popScale = 1;
 function applyProfile(e, p, key) {
@@ -123,6 +131,11 @@ function applyProfile(e, p, key) {
   e.profileKey = key;
   const curve = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * p.grit); } e.shaper.curve = curve;
   e.g2.gain.value = p.sub; e.g3.gain.value = .25 * (1 - p.smooth * .7); e.g1.gain.value = .5;
+  e.lp.Q.value = p.q ?? 3.5;
+  const d = (p.lump || 0) / 2; e.am.gain.value = 1 - d; e.lfoG.gain.value = d;
+  // Schaltpunkte: n Gänge, untere Gänge kürzer
+  const n = Math.max(1, p.gears || 7); e.gearT = [0]; for (let k = 1; k <= n; k++) e.gearT.push(k === n ? 9 : Math.pow(k / n, 1.15));
+  e.gear = 1; e.P = p;
   popScale = p.pops;
 }
 
@@ -134,26 +147,35 @@ export function updateEngine({ speed, topSpeed, boost, running, electric, charac
   applyProfile(e, P, profileKey || JSON.stringify(P));
   e.electric = electric;
   const r = Math.max(0, Math.min(1.05, speed / Math.max(1, topSpeed)));
+  const idle = P.idle || 900, red = P.red || 7200, G = e.gearT.length ? e.gearT : [0, 1, 9], last = G.length - 1;
   // Gang bestimmen (mit Hysterese)
-  while (e.gear < GEARS.length - 2 && r > GEARS[e.gear + 1]) { e.gear++; if (running && !electric) shiftPop(boost); }
-  while (e.gear > 1 && r < GEARS[e.gear] - .03) e.gear--;
-  const lo = GEARS[e.gear], hi = GEARS[e.gear + 1];
-  const frac = Math.max(0, Math.min(1, (r - lo) / (hi - lo)));
-  const targetRpm = running ? (e.gear === 1 ? 1100 + frac * 5600 : 3300 + frac * 3900) * (boost ? 1.06 : 1) : 900;
+  while (e.gear < last && r > G[e.gear]) { e.gear++; if (running && !electric) shiftPop(boost, P); }
+  while (e.gear > 1 && r < G[e.gear - 1] - .03) e.gear--;
+  const lo = G[e.gear - 1], hi = Math.min(1.05, G[e.gear]);
+  const frac = Math.max(0, Math.min(1, (r - lo) / Math.max(.01, hi - lo)));
+  const drop = red * (.5 + .04 * Math.min(8, G.length - 1));          // Drehzahl nach dem Hochschalten (wenige Gänge = großer Sprung)
+  const targetRpm = running ? (e.gear === 1 ? idle + frac * (red - idle) : drop + frac * (red - drop)) * (boost ? 1.04 : 1) : idle;
   e.rpm += (targetRpm - e.rpm) * .22;
   const load = running ? (boost ? 1 : .75) : .35;
+  // Gaswegnehmen: Fehlzündungen (Blubbern im Schiebebetrieb)
+  if (running && !electric && !boost && P.crackle && e.rpm > red * .45 && r < e.lastR - .0006 && Math.random() < .04 * P.crackle) noise(.04, Math.min(.5, .14 * P.crackle), { type: 'lowpass', f0: 2200, f1: 400, q: .7 });
+  e.lastR = r;
   if (!electric) {
-    // Zündfrequenz eines 8-Zylinders: rpm/60 * 4; Grundton eine Oktave tiefer für Bass
-    const f = e.rpm / 60 * 4 * .5 * P.pitch;
+    // Zündfrequenz: rpm/60 * Zylinder/2 (Viertakt); Grundton eine Oktave tiefer für Bass
+    const cyl = P.cyl || 8, fire = e.rpm / 60 * cyl / 2, f = fire * (cyl >= 8 ? .5 : cyl >= 6 ? .66 : 1);   // wenige Zylinder: höherer Grundton (sonst auf Handy-Lautsprechern unhörbar)
     e.o1.frequency.setTargetAtTime(f, t, .03);
     e.o2.frequency.setTargetAtTime(f * .5, t, .03);
-    e.o3.frequency.setTargetAtTime(f * 1.505, t, .03);
+    e.o3.frequency.setTargetAtTime(f * (P.harm || 1.5) * 1.004, t, .03);
+    e.lfo.frequency.setTargetAtTime(Math.max(4, fire * (P.lumpRate || .5)), t, .03);
+    e.sc.frequency.setTargetAtTime(e.rpm / 60 * 11, t, .05);
+    e.scg.gain.setTargetAtTime(running && P.whine ? P.whine * .035 * (boost ? 1.3 : .8) * Math.min(1, e.rpm / 3000) : 0, t, .08);
     e.lp.frequency.setTargetAtTime((300 + e.rpm * .32 * (boost ? 1.4 : 1)) * P.bright, t, .05);
     e.tb.frequency.setTargetAtTime(1800 + e.rpm * .45, t, .05);
     e.tbg.gain.setTargetAtTime(running ? P.turbo * .05 * (boost ? 1 : .45) * Math.min(1, e.rpm / 5000) : 0, t, .12);
     e.iceGain.gain.setTargetAtTime(1, t, .1);
     e.eg.gain.setTargetAtTime(0, t, .1);
   } else {
+    e.scg.gain.setTargetAtTime(0, t, .1);
     const f = 120 + r * 1500;
     e.e1.frequency.setTargetAtTime(f, t, .05);
     e.e2.frequency.setTargetAtTime(f * 2.02 + 900, t, .05);
@@ -170,11 +192,12 @@ export function updateEngine({ speed, topSpeed, boost, running, electric, charac
   e.lastBoost = running && boost;
 }
 
-function shiftPop(boost) {
-  // kurze Unterbrechung + Fehlzündung (bei Nitro kräftiger)
+function shiftPop(boost, P = {}) {
+  // kurze Unterbrechung + Fehlzündung (bei Nitro kräftiger); Turbo: Abblasventil "Pssh"
   if (!engine) return;
   const t = now();
   engine.out.gain.setValueAtTime(engine.out.gain.value * .35, t);
+  if (P.bov) noise(.22, Math.min(.3, .16 * P.bov), { type: 'bandpass', f0: 3200, f1: 1400, q: 1.2 });
   if (popScale <= 0) return;
   noise(.07, Math.min(.8, (boost ? .5 : .22) * popScale), { type: 'lowpass', f0: 1800, f1: 300, q: .8, delay: .02 });
   if (boost || popScale > 1.5) noise(.06, Math.min(.6, .35 * popScale), { type: 'lowpass', f0: 1500, f1: 250, delay: .11 });

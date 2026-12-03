@@ -540,3 +540,9 @@ body.ctl-tilt .controls{justify-content:space-between!important}
 .code-row input{min-width:0;padding:11px 12px;border-radius:10px;border:1px solid var(--line,#ffffff22);background:#0b1018;color:#fff;font:700 14px Inter,sans-serif;letter-spacing:.12em;text-transform:uppercase;user-select:text;-webkit-user-select:text;pointer-events:auto}
 .code-row input:focus{outline:none;border-color:#45d5ff}
 .code-row button{padding:0 16px;border-radius:10px;border:0;background:linear-gradient(100deg,#eaff72,#c5f22c);color:#0b0f14;font:800 13px 'Barlow Condensed',sans-serif;letter-spacing:1px;cursor:pointer;pointer-events:auto}
+
+/* HANDY: Unschärfe-Effekte (backdrop-filter) sind auf Handys sehr teuer -> aus, dafür dichtere Hintergründe */
+.touch-device *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.touch-device .screen section,.touch-device .feature-panel{background-color:#07101bf4}
+.touch-device #mapScreen{background:#02060bf6}
+.touch-device .sr-info,.touch-device .sr-panel{background-color:#07101bf2}
