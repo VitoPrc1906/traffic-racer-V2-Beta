@@ -1068,6 +1068,15 @@ document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>runSys.setMode
 function renderWeather(){document.querySelectorAll('[data-weather]').forEach(b=>b.classList.toggle('active',b.dataset.weather===atmo.weather))}
 document.querySelectorAll('[data-weather]').forEach(b=>b.onclick=()=>{atmo.setWeather(b.dataset.weather);db.set('weather',b.dataset.weather);renderWeather()});
 atmo.setWeather(WEATHERS[db.get('weather','day')]?db.get('weather','day'):'day');renderWeather();
+/* CODES: im Optionen-Menü einlösbar, jeder Code einmal. Gespeichert als Hash (Code steht nicht im Klartext im Quelltext). Eingelöst: trv_redeemedCodes */
+const REDEEM_CODES={ed864167:{credits:1000000}};
+const codeHash=s=>{let x=0x811c9dc5;for(const c of s){x^=c.charCodeAt(0);x=Math.imul(x,16777619)>>>0}return x.toString(16)};
+function redeemCode(){const inp=$('codeInput'),raw=(inp.value||'').trim().toLowerCase().replace(/\s+/g,'');if(!raw)return;const h=codeHash(raw),c=REDEEM_CODES[h],used=db.get('redeemedCodes',{});
+  if(!c){$('codeHint').textContent='❌ Ungültiger Code';sfx.warning?.();return}
+  if(used[h]){$('codeHint').textContent='⚠ Dieser Code wurde schon eingelöst';return}
+  used[h]=Date.now();db.set('redeemedCodes',used);credits+=c.credits;db.set('credits',credits);$('coins').textContent=credits;$('wallet').textContent=credits;inp.value='';
+  const txt='🎁 CODE EINGELÖST: +'+c.credits.toLocaleString('de-DE')+' CREDITS';$('codeHint').textContent='✓ '+txt.slice(3);message(txt);sfx.reward?.(3)}
+$('codeRedeem').onclick=redeemCode;$('codeInput').addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();redeemCode()}});$('codeInput').addEventListener('keyup',e=>e.stopPropagation());
 $('trophies').onclick=()=>{runSys.renderTrophies();$('trophyScreen').classList.remove('hidden')};$('closeTrophies').onclick=()=>$('trophyScreen').classList.add('hidden');
 /* FPS messen; im AUTO-Modus nach 4 s Fahrt einmalig eine Stufe senken, wenn unter 42 FPS */
 const fpsMeter={frames:0,time:0,value:60,raceTime:0,checked:false};

@@ -534,3 +534,9 @@ body.ctl-tilt .controls{justify-content:space-between!important}
 .modes.traffic button{font-size:10px;letter-spacing:.06em}
 .modes.traffic button:disabled{opacity:.45}
 .traffic-hint{margin:6px 0 0;font-size:10px;letter-spacing:.04em;opacity:.7}
+
+/* Code einlösen (Optionen) */
+.code-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin:6px 0 4px}
+.code-row input{min-width:0;padding:11px 12px;border-radius:10px;border:1px solid var(--line,#ffffff22);background:#0b1018;color:#fff;font:700 14px Inter,sans-serif;letter-spacing:.12em;text-transform:uppercase;user-select:text;-webkit-user-select:text;pointer-events:auto}
+.code-row input:focus{outline:none;border-color:#45d5ff}
+.code-row button{padding:0 16px;border-radius:10px;border:0;background:linear-gradient(100deg,#eaff72,#c5f22c);color:#0b0f14;font:800 13px 'Barlow Condensed',sans-serif;letter-spacing:1px;cursor:pointer;pointer-events:auto}
