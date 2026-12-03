@@ -211,3 +211,6 @@ header #mute{margin-left:0;font-size:15px}
 #policeFlash{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;box-shadow:inset 70px 0 90px -60px #ff1f3a,inset -70px 0 90px -60px #1f4dff}
 #policeFlash.on{opacity:1;animation:policeFlash .5s steps(1) infinite}
 @keyframes policeFlash{0%{box-shadow:inset 90px 0 110px -60px #ff1f3a,inset -40px 0 60px -50px #1f4dff}50%{box-shadow:inset 40px 0 60px -50px #ff1f3a,inset -90px 0 110px -60px #1f4dff}}
+#copRadar{position:fixed;left:0;right:0;bottom:150px;height:0;pointer-events:none}
+#copRadar i{position:absolute;transform:translateX(-50%);opacity:0;font:800 15px 'Barlow Condensed';font-style:normal;letter-spacing:1px;padding:4px 9px;border-radius:7px;background:#12070dd9;border:1px solid #ff3b4a88;color:#fff;transition:opacity .25s;white-space:nowrap}
+#copRadar i.near{animation:policeFlash .5s steps(1) infinite;border-color:#4d7bff}

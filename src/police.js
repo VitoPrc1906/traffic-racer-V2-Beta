@@ -61,7 +61,7 @@ function createSiren(isMuted) {
 function hudRefs() {
   if (typeof document === 'undefined') return null;
   const q = id => document.getElementById(id);
-  return { wanted: q('wanted'), stars: q('wantedStars'), bust: q('bustbar'), escape: q('escapebar'), flash: q('policeFlash'), toast: q('toast') };
+  return { radar: q('copRadar'), wanted: q('wanted'), stars: q('wantedStars'), bust: q('bustbar'), escape: q('escapebar'), flash: q('policeFlash'), toast: q('toast') };
 }
 
 export function createPoliceSystem({ scene, loadCarModel, message, onReward, isMuted, spinWheels }) {
@@ -111,7 +111,7 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
   scene.add(spot);
 
   let cops = [], blocks = [], loading = 0, gen = 0;
-  let engaged = false, heat = 0, pursuitStars = 0, bust = 0, escape = 0, spawnCd = 0, blockCd = 0, heliLevel = 0, lastStars = 0, sirenLevel = 0;
+  let camFocus = 0, engaged = false, heat = 0, pursuitStars = 0, bust = 0, escape = 0, spawnCd = 0, blockCd = 0, heliLevel = 0, lastStars = 0, sirenLevel = 0;
 
   const starsFromHeat = () => STAR_HEAT.filter(h => heat >= h).length;
   const stars = () => Math.max(starsFromHeat(), pursuitStars);
@@ -207,7 +207,7 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     engaged = false; heat = 0; pursuitStars = 0; bust = 0; escape = 0; spawnCd = 2; blockCd = 18; heliLevel = 0; lastStars = 0; sirenLevel = 0;
     active = true;
     siren.unlock();
-    heli.visible = false; spot.intensity = 0; beam.visible = false;
+    camFocus = 0; heli.visible = false; spot.intensity = 0; beam.visible = false;
     renderHud(0);
   }
 
@@ -217,6 +217,26 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     if (label.startsWith('NEAR MISS')) heat += 5;
     else if (label.startsWith('AIR PASS')) heat += 6;
     else if (label.startsWith('OVERTAKE')) heat += 1.2;
+  }
+
+  // Radar: Cops hinter dem Spieler, die (noch) nicht im Bild sind
+  const radarSlots = [];
+  if (hud?.radar) for (let i = 0; i < 3; i++) { const e = document.createElement('i'); hud.radar.appendChild(e); radarSlots.push(e); }
+  const tmpV = new THREE.Vector3();
+  function renderRadar(camera) {
+    if (!radarSlots.length) return;
+    for (let i = 0; i < 3; i++) {
+      let best = Infinity;
+      for (const c of cops) if (c.userData.mode !== 'fallback' && Math.abs(c.userData.lane - LANES[i]) < 2.4) { const d = c.position.z - 5; if (d > 9 && d < best) best = d; }
+      const el = radarSlots[i];
+      if (best < 140) {
+        el.style.opacity = String(THREE.MathUtils.clamp(1.25 - best / 120, .35, 1));
+        el.textContent = '🚨 ' + Math.round(best) + ' m';
+        if (camera) { tmpV.set(LANES[i], 0, 10).project(camera); el.style.left = ((tmpV.x * .5 + .5) * 100).toFixed(1) + '%'; }
+        else el.style.left = (30 + i * 20) + '%';
+        el.classList.toggle('near', best < 30);
+      } else el.style.opacity = '0';
+    }
   }
 
   function renderHud(st) {
@@ -248,6 +268,8 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
       L.rg.material.opacity = redOn * .95; L.bg.material.opacity = blueOn * .95;
     }
     if (!playing) {
+      camFocus = Math.max(0, camFocus - dt * 1.6);
+      radarSlots.forEach(e => e.style.opacity = '0');
       siren.silence();
       if (active) { active = false; }
       if (hud?.flash) hud.flash.classList.remove('on');
@@ -286,8 +308,8 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
       if (u.mode === 'fallback') u.v = Math.max(0, velocity - 90);
       else {
         // Ziel: hinter dem Spieler (z + 7), nach kurzer Zeit seitlich daneben (Einkeilen)
-        let targetZ = PZ + 7.5;
-        if (u.mode === 'pin') targetZ = PZ + .3;
+        let targetZ = PZ + 5.5;                     // dicht genug, dass die Verfolgungs-Kamera ihn zeigt
+        if (u.mode === 'pin' && Math.abs(u.lane - playerLaneX) > 4) targetZ = PZ + .3;   // erst ganz in der Nachbarspur nach vorne ziehen
         const err = c.position.z - targetZ;
         u.v = THREE.MathUtils.clamp(velocity + THREE.MathUtils.clamp(err * 4, -70, 95), 0, vmax);
         if (Math.abs(err) < 3) u.tailTime += dt; else u.tailTime = Math.max(0, u.tailTime - dt * .5);
@@ -328,7 +350,7 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
       if (lat < 2.1 && lon < 3.4) {
         if (jumpHeight > 1.65) { if (!u.jumped) { u.jumped = true; heat += 6; onReward?.(350, 'COP AIR PASS +350'); } }
         else return { title: 'WRECKED<br><em>BY POLICE.</em>', text: 'Zusammenstoß mit der Polizei' };
-      } else if (lat < 5.3 && lon < 6.8 && u.mode !== 'fallback') {
+      } else if (lat >= 2.1 && lat < 5.3 && lon < 6.8 && u.mode !== 'fallback') {   // nur seitliches Einkeilen
         pinning++;
       } else if (lat >= 2.1 && lat < 3.4 && lon < 3 && !u.nearMiss) {
         u.nearMiss = true; heat += 7; onReward?.(250, 'COP NEAR MISS +250');
@@ -394,6 +416,10 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
       beam.visible = true;
     } else { spot.intensity = 0; beam.visible = false; }
 
+    // Kamera-Fokus: 1 sobald ein jagender Cop näher als 70 m ist oder eine Sperre naht
+    const focusWanted = (Number.isFinite(nearest) && nearest < 70) || blocks.some(b => !b.passed && b.z > -120) ? 1 : 0;
+    camFocus = THREE.MathUtils.clamp(camFocus + (focusWanted - camFocus) * Math.min(1, dt * 1.6), 0, 1);
+    renderRadar(ctx.camera);
     // Sirene + Bildschirmrand
     const close = Number.isFinite(nearest) ? THREE.MathUtils.clamp(1 - (nearest - 8) / 90, 0, 1) : 0;
     sirenLevel = THREE.MathUtils.lerp(sirenLevel, st > 0 ? Math.max(close, blockAhead ? .35 : 0, heli.visible ? .25 : 0) : 0, Math.min(1, dt * 3));
@@ -407,5 +433,5 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
   function stop() { active = false; siren.silence(); }
   function onVisibility(hidden) { if (hidden) siren.suspend(); else siren.unlock(); }
 
-  return { reset, notify, update, allowTrafficSpawn, stop, onVisibility, get stars() { return stars(); }, get heat() { return heat; }, _debug: { spawnRoadblock: () => spawnRoadblock(), get cops() { return cops; }, get blocks() { return blocks; }, get bust() { return bust; }, get escape() { return escape; }, heli, spot } };
+  return { reset, notify, update, allowTrafficSpawn, stop, onVisibility, get stars() { return stars(); }, get cameraFocus() { return camFocus; }, get heat() { return heat; }, _debug: { spawnRoadblock: () => spawnRoadblock(), get cops() { return cops; }, get blocks() { return blocks; }, get bust() { return bust; }, get escape() { return escape; }, heli, spot } };
 }
