@@ -1,4 +1,4 @@
-import * as THREE from 'three';import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';import { buildAmalfiCoast, scrollCoast } from './coastEnvironment.js';import { scrollWorld, disposeWorld } from './worldKit.js';import { buildGreenHighway, GREEN_HORIZON } from './worlds/greenHighway.js';import { buildSnowMountains, SNOW_HORIZON } from './worlds/snowMountains.js';import { buildDesertRun, DESERT_HORIZON } from './worlds/desertRun.js';import './style.css';
+import * as THREE from 'three';import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';import { buildAmalfiCoast, scrollCoast } from './coastEnvironment.js';import { scrollWorld, disposeWorld } from './worldKit.js';import { buildGreenHighway, GREEN_HORIZON } from './worlds/greenHighway.js';import { buildSnowMountains, SNOW_HORIZON } from './worlds/snowMountains.js';import { buildDesertRun, DESERT_HORIZON } from './worlds/desertRun.js';import { buildNeonCity, NEON_HORIZON } from './worlds/neonCity.js';import './style.css';
 const $=id=>document.getElementById(id),db={get(k,d){try{return JSON.parse(localStorage.getItem('trv_'+k))??d}catch{return d}},set(k,v){localStorage.setItem('trv_'+k,JSON.stringify(v))}};
 const cars=[
 ['HYPERCAR',0xe8edf4,0,1.55,'hypercar.glb'],
@@ -389,7 +389,7 @@ if (!Number.isInteger(selectedMap) || selectedMap < 0 || selectedMap > 4) select
 let mapStaticObjects = [];
 const USE_LEGACY_COAST_SEA=false;
 // Neue Welten (World Kit). Karten ohne Eintrag nutzen weiter buildRebornLandmarks.
-const WORLD_BUILDERS={2:buildGreenHighway,3:buildDesertRun,4:buildSnowMountains};
+const WORLD_BUILDERS={1:buildNeonCity,2:buildGreenHighway,3:buildDesertRun,4:buildSnowMountains};
 let worldEnvironment=null;
 function setWorldEnvironment(index){
   if(worldEnvironment){scene.remove(worldEnvironment);disposeWorld(worldEnvironment);worldEnvironment=null;}
@@ -682,7 +682,7 @@ function applyMap(index){
 
   const settings=[
     {sky:0xf2d6bb,soil:0x8c9b62,road:0x242a30,sun:0xffd3a0,power:2.7,near:140,far:560,fog:0xf2d6bb},
-    {sky:0x090d25,soil:0x171827,road:0x171923,sun:0x7777ff,power:.65,near:65,far:290,fog:0x11152d},
+    {sky:NEON_HORIZON,soil:0x171827,road:0x171923,sun:0x8a8cff,power:.65,near:90,far:540,fog:NEON_HORIZON},
     {sky:GREEN_HORIZON,soil:0x42633b,road:0x292e30,sun:0xfff0d5,power:2.5,near:140,far:560,fog:GREEN_HORIZON},
     {sky:DESERT_HORIZON,soil:0xc69b5d,road:0x51443a,sun:0xffc183,power:2.6,near:140,far:560,fog:DESERT_HORIZON},
     {sky:SNOW_HORIZON,soil:0xd5e0e7,road:0x414b54,sun:0xf1f5ff,power:2.1,near:120,far:560,fog:SNOW_HORIZON}
@@ -732,7 +732,7 @@ function applyMap(index){
     }
   }
 
-  if(index===1){
+  if(index===1&&!WORLD_BUILDERS[1]){
     // NEON CITY: Nacht, Hochhäuser und leuchtende Neonflächen
     for(let z=-620;z<0;z+=155){createCityBuilding(-1,z);createCityBuilding(1,z-75);}
   }

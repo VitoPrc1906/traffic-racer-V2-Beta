@@ -266,12 +266,20 @@ export function verifyCorridor(tile) {
       const pos = o.geometry.attributes.position;
       for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getX(i)) <= CORRIDOR_HALF) maxTerrainY = Math.max(maxTerrainY, pos.getY(i));
     } else if (o.isInstancedMesh) {
-      o.geometry.computeBoundingSphere();
-      const r0 = o.geometry.boundingSphere.radius;
+      // Abstand zur Straßenmitte nach unten abgeschätzt: Hüllkugel (mit echtem Mittelpunkt) und gedrehte Hüllbox
+      o.geometry.computeBoundingSphere(); o.geometry.computeBoundingBox();
+      const bs = o.geometry.boundingSphere, bb = o.geometry.boundingBox;
+      const corners = [];
+      for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) corners.push(new THREE.Vector3(cx, cy, cz));
+      const c = new THREE.Vector3(), v = new THREE.Vector3();
       for (let i = 0; i < o.count; i++) {
         o.getMatrixAt(i, m); m.decompose(p, q, sc);
-        const r = r0 * Math.max(sc.x, sc.z);
-        if (Math.abs(p.x) - r < CORRIDOR_HALF) instancesNear++;
+        c.copy(bs.center).applyMatrix4(m);
+        const sphereDist = Math.abs(c.x) - bs.radius * Math.max(sc.x, sc.y, sc.z);
+        let xmin = Infinity, xmax = -Infinity;
+        for (const k of corners) { v.copy(k).applyMatrix4(m); xmin = Math.min(xmin, v.x); xmax = Math.max(xmax, v.x); }
+        const boxDist = xmin < 0 && xmax > 0 ? 0 : Math.min(Math.abs(xmin), Math.abs(xmax));
+        if (Math.max(sphereDist, boxDist) < CORRIDOR_HALF) instancesNear++;
       }
     } else if (o.isMesh) {
       o.updateMatrix();
