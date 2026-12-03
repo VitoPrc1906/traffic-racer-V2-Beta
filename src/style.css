@@ -519,3 +519,12 @@ body.ctl-tilt .controls{justify-content:space-between!important}
   #menu .hub h1{font-size:38px!important}#menu .hub .hub-hero p{font-size:10px!important}
   .hub-nav{grid-template-columns:repeat(6,1fr)}.hub-nav small{display:none}
 }
+/* Garage: Karussell = nur Auswahl; Tuning-Box mit hereingleitendem Panel */
+.showroom.garage-select .sr-panel,.showroom.driving .sr-panel{display:none}
+.showroom.in-tune .sr-prev,.showroom.in-tune .sr-next,.showroom.driving .sr-prev,.showroom.driving .sr-next{visibility:hidden}
+.showroom.driving .sr-action{opacity:.4;pointer-events:none}
+.showroom.in-tune .sr-panel{animation:srSlideIn .5s cubic-bezier(.2,.9,.25,1)}
+@keyframes srSlideIn{from{transform:translateX(60px);opacity:0}to{transform:none;opacity:1}}
+@media (max-width:760px){@keyframes srSlideIn{from{transform:translateY(80px);opacity:0}to{transform:none;opacity:1}}}
+.showroom.garage-select .sr-bottom{bottom:calc(env(safe-area-inset-bottom) + 18px)!important}
+.showroom.garage-select .sr-action{background:linear-gradient(100deg,#eaff72,#c5f22c)}

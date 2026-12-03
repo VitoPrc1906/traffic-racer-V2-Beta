@@ -15,7 +15,7 @@ export function createShowroom(o) {
   const { renderer, cars } = o;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x06080c);
-  scene.fog = new THREE.Fog(0x06080c, 26, 70);
+  scene.fog = new THREE.Fog(0x06080c, 36, 110);
   const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, .1, 120);
 
   // Spiegelungen im Lack: Studio-Umgebung (einmalig vorberechnet)
@@ -31,17 +31,17 @@ export function createShowroom(o) {
   }
 
   // ---------- Halle ----------
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 96), new THREE.MeshStandardMaterial({ color: 0x0d1015, roughness: .3, metalness: .5 }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(70, 120), new THREE.MeshStandardMaterial({ color: 0x0d1015, roughness: .3, metalness: .5 }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-  const grid = new THREE.GridHelper(96, 64, 0x1f2a38, 0x131a23); grid.position.y = .003; scene.add(grid);
-  const wall = new THREE.Mesh(new THREE.CylinderGeometry(36, 36, 15, 96, 1, true), new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: .9, side: THREE.BackSide }));
-  wall.position.y = 7.5; scene.add(wall);
+  const grid = new THREE.GridHelper(140, 90, 0x1f2a38, 0x131a23); grid.position.y = .003; scene.add(grid);
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(52, 52, 16, 120, 1, true), new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: .9, side: THREE.BackSide }));
+  wall.position.y = 8; scene.add(wall);
   const neonA = new THREE.MeshBasicMaterial({ color: 0xd9ff3f }), neonB = new THREE.MeshBasicMaterial({ color: 0x31c8ff });
-  for (let i = 0; i < 40; i++) {
-    const a = i / 40 * Math.PI * 2, strip = new THREE.Mesh(new THREE.BoxGeometry(.14, 8, .14), i % 2 ? neonA : neonB);
-    strip.position.set(Math.sin(a) * 35.6, 4.6, Math.cos(a) * 35.6); scene.add(strip);
+  for (let i = 0; i < 56; i++) {
+    const a = i / 56 * Math.PI * 2, strip = new THREE.Mesh(new THREE.BoxGeometry(.16, 9, .16), i % 2 ? neonA : neonB);
+    strip.position.set(Math.sin(a) * 51.6, 5, Math.cos(a) * 51.6); scene.add(strip);
   }
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(35.5, .07, 6, 200), neonB); ring.rotation.x = Math.PI / 2; ring.position.y = .6; scene.add(ring);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(51.5, .08, 6, 240), neonB); ring.rotation.x = Math.PI / 2; ring.position.y = .6; scene.add(ring);
   for (const x of [-4.5, 0, 4.5]) { const panel = new THREE.Mesh(new THREE.BoxGeometry(2.4, .08, 11), new THREE.MeshBasicMaterial({ color: 0xf2f6ff })); panel.position.set(x, 9.5, 0); scene.add(panel); }
   const table = new THREE.Group(); scene.add(table);
   // großer Drehteller (Radius wird an die Anzahl der Autos angepasst), Autos im Kreis darauf
@@ -55,13 +55,34 @@ export function createShowroom(o) {
   const rim = new THREE.SpotLight(0x7fcfff, 380, 40, .6, .7, 1.5); rim.position.set(-8, 6, -7); scene.add(rim);
   const front = new THREE.SpotLight(0xffe9c8, 260, 30, .6, .8, 1.5); front.position.set(-3, 4, 9); scene.add(front);
   [key, rim, front].forEach(l => scene.add(l.target));
-  const placeLights = R => { key.position.set(6, 10, R + 7); rim.position.set(-8, 6, R - 7); front.position.set(-3, 4, R + 9); [key, rim, front].forEach(l => l.target.position.set(0, .6, R)); spot.position.z = R; };
+  const placeLights = (R, z = R) => { key.position.set(6, 10, z + 7); rim.position.set(-8, 6, z - 7); front.position.set(-3, 4, z + 9); [key, rim, front].forEach(l => l.target.position.set(0, .6, z)); spot.position.z = R; };
+
+  // ---------- TUNING-BOX (vor dem Karussell; das Auto fährt vom Teller hinein) ----------
+  const BAY_GAP = 13;
+  const bay = new THREE.Group(); scene.add(bay);
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(7.2, .14, 9.6), new THREE.MeshStandardMaterial({ color: 0x10151c, roughness: .35, metalness: .8 }));
+  plat.position.y = .07; plat.receiveShadow = true; bay.add(plat);
+  const bayNeon = new THREE.MeshBasicMaterial({ color: 0x45d5ff });
+  for (const [w, d, x, z] of [[7.2, .08, 0, 4.8], [7.2, .08, 0, -4.8], [.08, 9.6, 3.6, 0], [.08, 9.6, -3.6, 0]]) { const e = new THREE.Mesh(new THREE.BoxGeometry(w, .05, d), bayNeon); e.position.set(x, .15, z); bay.add(e); }
+  const steel = new THREE.MeshStandardMaterial({ color: 0x1b222c, roughness: .4, metalness: .85 });
+  const barMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  for (const z of [-4.3, 4.3]) {
+    for (const x of [-3.5, 3.5]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(.26, 4.4, .26), steel); pl.position.set(x, 2.2, z); bay.add(pl); }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(7.26, .28, .3), steel); beam.position.set(0, 4.4, z); bay.add(beam);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(6.4, .06, .14), barMat); lamp.position.set(0, 4.24, z); bay.add(lamp);
+  }
+  const bayLight = new THREE.SpotLight(0xffffff, 0, 34, .62, .55, 1.4); bayLight.position.set(0, 11, 2); bay.add(bayLight); bay.add(bayLight.target);
+  const scanMat = new THREE.MeshBasicMaterial({ color: 0x9dff3f, transparent: true, opacity: .22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const scan = new THREE.Mesh(new THREE.PlaneGeometry(7, 2.2), scanMat); scan.position.y = 1.1; scan.visible = false; bay.add(scan);
+  const scanLine = new THREE.Mesh(new THREE.BoxGeometry(7, .03, .03), new THREE.MeshBasicMaterial({ color: 0xd9ff3f })); scan.add(scanLine); scanLine.position.y = 1.1;
+  let bayPower = 0, stage = 'select', animT = 0, camBlend = 0, bayYaw = 1, drive = null, scanT = -1;
+  const ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
 
   // ---------- Kamera-Steuerung ----------
   let yaw = .7, pitch = .2, dist = 9, dragging = false, lastX = 0, lastY = 0, idle = 0, pinch = 0, clock = 0;
   const onUI = e => e.target.closest?.('.sr-panel, .sr-top, .sr-bottom');
   const onDown = e => { if (!open || onUI(e)) return; dragging = true; lastX = e.clientX; lastY = e.clientY; idle = 0; };
-  const onMove = e => { if (!dragging) return; yaw = THREE.MathUtils.clamp(yaw - (e.clientX - lastX) * .006, -.9, .9); pitch = THREE.MathUtils.clamp(pitch + (e.clientY - lastY) * .004, .05, .55); lastX = e.clientX; lastY = e.clientY; };
+  const onMove = e => { if (!dragging) return; if (stage === 'tune') bayYaw = THREE.MathUtils.clamp(bayYaw - (e.clientX - lastX) * .006, -1.9, 1.9); else yaw = THREE.MathUtils.clamp(yaw - (e.clientX - lastX) * .006, -.9, .9); pitch = THREE.MathUtils.clamp(pitch + (e.clientY - lastY) * .004, .05, .55); lastX = e.clientX; lastY = e.clientY; };
   const onUp = () => { dragging = false; };
   const onWheel = e => { if (!open || e.target.closest?.('.sr-panel')) return; dist = THREE.MathUtils.clamp(dist + e.deltaY * .006, 5.5, 13); };
   const onTouch = e => { if (!open || e.touches.length !== 2) { pinch = 0; return; } const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); if (pinch) dist = THREE.MathUtils.clamp(dist - (d - pinch) * .02, 5.5, 13); pinch = d; };
@@ -95,7 +116,8 @@ export function createShowroom(o) {
   function buildRing() {
     carousel.forEach(e => { e.token = -1; }); ringGroup.clear(); car = null;
     const l = list();
-    R = l.length <= 1 ? 0 : Math.max(6.5, l.length * 4.6 / (Math.PI * 2));   // 4,6 m von Auto zu Auto
+    R = l.length <= 1 ? 0 : Math.max(7.5, l.length * 6 / (Math.PI * 2));   // 6 m von Auto zu Auto
+    bay.position.z = R + BAY_GAP;
     const D = R + 3.4; disc.scale.set(D, 1, D); discRing.scale.set(D + .05, D + .05, 1);
     placeLights(R);
     carousel = l.map((i, k) => {
@@ -137,6 +159,47 @@ export function createShowroom(o) {
     car = g;
     if (tab === 'susp') refresh(false);                  // max. Tieferlegung des Autos anzeigen
   }
+  // ---------- Reinfahren in die Tuning-Box / zurück auf den Teller ----------
+  const wheelsOf = g => { if (!g.userData.wheels) { g.userData.wheels = []; g.traverse(x => { if (/^Wheel_(FL|FR|RL|RR)$/i.test(x.name)) g.userData.wheels.push(x); }); } return g.userData.wheels; };
+  function enterTune() {
+    const e = entryOf(view);
+    if (!car || !e || e.full !== car) { o.message('Auto lädt noch …'); return; }
+    if (Math.abs(targetAngle - angle) > .02) return;            // Teller dreht noch
+    stage = 'in'; animT = 0; scanT = -1;
+    scene.attach(car);
+    drive = { car, from: car.position.clone(), to: new THREE.Vector3(0, car.position.y, bay.position.z), rotY: car.rotation.y, last: car.position.z };
+    o.sfx?.start?.();
+    refresh(false);
+  }
+  function leaveTune() {
+    if (stage !== 'tune') return;
+    if (hasPending()) { if (!confirmLeave()) return; draft = clone(saved); lvDraft = Object.assign({}, lvSaved); previewStyle(); }
+    const e = entryOf(view);
+    e.holder.updateMatrixWorld(true);
+    drive = { car, from: car.position.clone(), to: e.holder.getWorldPosition(new THREE.Vector3()).setY(car.position.y), back: true, last: car.position.z };
+    stage = 'out'; animT = 0; scan.visible = false;
+    o.sfx?.start?.();
+    refresh(false);
+  }
+  function updateDrive(dt) {
+    if (stage !== 'in' && stage !== 'out') return;
+    const T = 2.5; animT += dt;
+    const u = Math.min(1, animT / T), k = ease(u), c = drive.car;
+    c.position.lerpVectors(drive.from, drive.to, k);
+    const dz = c.position.z - drive.last; drive.last = c.position.z;
+    wheelsOf(c).forEach(w => { w.rotation.x += dz / .39; });                      // Räder rollen mit
+    c.rotation.x = Math.sin(u * Math.PI * 2) * (drive.back ? .018 : -.028);         // eintauchen beim Anfahren/Bremsen
+    camBlend = drive.back ? 1 - k : k;
+    if (u >= 1) {
+      c.rotation.x = 0;
+      if (drive.back) {
+        const e = entryOf(view); e.holder.add(c); c.position.set(0, 0, 0); c.rotation.set(0, 0, 0);
+        stage = 'select'; camBlend = 0;
+      } else { stage = 'tune'; scanT = 0; camBlend = 1; o.sfx?.reward?.(2); }
+      drive = null; refresh(false);
+    }
+  }
+
   // Teller auf das Auto drehen (kürzester Weg)
   function rotateTo(i) {
     const k = carousel.findIndex(e => e.i === i); if (k < 0) return;
@@ -180,11 +243,12 @@ export function createShowroom(o) {
     view = i; loadState(); rotateTo(i); idle = 0; refresh(true);
   }
   function step(d) {
+    if (stage !== 'select') return;
     if (!confirmLeave()) return;
     const l = list(), at = Math.max(0, l.indexOf(view));
     goTo(l[(at + d + l.length) % l.length]);
   }
-  $('.sr-back').onclick = () => { if (confirmLeave()) o.onClose?.(); };
+  $('.sr-back').onclick = () => { if (stage === 'tune') { leaveTune(); return; } if (stage !== 'select') return; if (confirmLeave()) o.onClose?.(); };
   $('.sr-prev').onclick = () => step(-1);
   $('.sr-next').onclick = () => step(1);
   $('.sr-action').onclick = () => {
@@ -192,7 +256,7 @@ export function createShowroom(o) {
       if (o.isOwned(view)) { setMode('garage', view); return; }
       if (o.buyCar(view)) { o.message(cars[view][0] + ' GEKAUFT – JETZT IN DEINER GARAGE'); o.sfx?.escaped?.(); }
       else o.message('Nicht genug Credits');
-    } else if (o.isOwned(view)) { o.choose(view); o.message(cars[view][0] + ' AUSGEWÄHLT'); }
+    } else if (o.isOwned(view) && stage === 'select') { if (o.chosen() !== view) { o.choose(view); o.message(cars[view][0] + ' AUSGEWÄHLT'); } enterTune(); return; }
     refresh(false);
   };
   $('.sr-discard').onclick = () => { draft = clone(saved); lvDraft = Object.assign({}, lvSaved); previewStyle(); refresh(false); o.message('Änderungen verworfen'); };
@@ -300,8 +364,14 @@ export function createShowroom(o) {
 
   function refresh(loadModel) {
     const c = cars[view], owned = o.isOwned(view), isChosen = o.chosen() === view;
-    $('.sr-title small').textContent = mode === 'shop' ? 'NEUE AUTOS' : 'DEINE AUTOS';
-    $('.sr-title b').textContent = mode === 'shop' ? 'AUTOHAUS' : 'GARAGE';
+    const tuning = mode === 'garage' && stage !== 'select';
+    $('.sr-title small').textContent = mode === 'shop' ? 'NEUE AUTOS' : tuning ? 'TUNING-BOX' : 'DEINE AUTOS';
+    $('.sr-title b').textContent = mode === 'shop' ? 'AUTOHAUS' : tuning ? 'TUNING' : 'GARAGE';
+    $('.sr-back').textContent = tuning ? '← KARUSSELL' : '← ZURÜCK';
+    el.classList.toggle('garage-select', mode === 'garage' && stage === 'select');
+    el.classList.toggle('in-tune', mode === 'garage' && stage === 'tune');
+    el.classList.toggle('driving', stage === 'in' || stage === 'out');
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(measure);
     $('.sr-credits b').textContent = fmt(o.credits());
     const l = list();
     $('.sr-idx').textContent = `${l.indexOf(view) + 1} / ${l.length}` + (mode === 'shop' ? (owned ? ' · IN DEINER GARAGE' : ' · ZU VERKAUFEN') : isChosen ? ' · DEIN AUTO' : '');
@@ -309,7 +379,8 @@ export function createShowroom(o) {
     updateStats();
     const act = $('.sr-action');
     if (mode === 'shop') { act.textContent = owned ? 'IN DER GARAGE ANSEHEN →' : `KAUFEN · ${fmt(c[2])} CR`; act.disabled = false; act.classList.toggle('buy', !owned); }
-    else { act.textContent = isChosen ? '✓ AUSGEWÄHLT' : 'AUSWÄHLEN'; act.disabled = isChosen; act.classList.remove('buy'); }
+    else if (stage === 'select') { act.textContent = isChosen ? '🔧 ZUM TUNING' : 'AUSWÄHLEN & TUNEN'; act.disabled = false; act.classList.remove('buy'); }
+    else { act.textContent = '✓ DEIN RENNAUTO'; act.disabled = true; act.classList.remove('buy'); }
     $('.sr-tabs').innerHTML = mode === 'shop' ? '' : TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${n}</button>`).join('');
     $('.sr-tabs').classList.toggle('hidden', mode === 'shop');
     const scroll = content.scrollTop;
@@ -354,12 +425,15 @@ export function createShowroom(o) {
     const W = innerWidth, H = innerHeight;
     const top = $('.sr-top').getBoundingClientRect(), panel = $('.sr-panel').getBoundingClientRect(), info = $('.sr-info').getBoundingClientRect();
     let x0 = 0, x1 = W, y0 = top.bottom, y1 = H;
-    if (panel.top > H * .45) { y1 = Math.min(panel.top, info.top); }
+    if (!panel.height) { y1 = info.top > H * .3 ? info.top : H; }
+    else if (panel.top > H * .45) { y1 = Math.min(panel.top, info.top); }
     else { x1 = panel.left; y1 = info.top > H * .4 ? info.top : H; }
     const w = Math.max(80, x1 - x0), h = Math.max(80, y1 - y0);
     frame = { cx: (x0 + x1) / 2 / W, cy: (y0 + y1) / 2 / H, w: w / W, h: h / H };
   }
   function setMode(m, at) {
+    if (drive?.car?.parent === scene || (car && car.parent === scene)) scene.remove(car);
+    stage = 'select'; drive = null; camBlend = 0; scan.visible = false;
     mode = m; tab = 'paint';
     const l = list();
     view = at !== undefined && l.includes(at) ? at : l.includes(o.chosen()) ? o.chosen() : l[0];
@@ -381,19 +455,33 @@ export function createShowroom(o) {
       idle += dt; clock += dt;
       angle += (targetAngle - angle) * (1 - Math.exp(-dt * 3.2));          // Teller dreht weich zum gewählten Auto
       table.rotation.y = angle;
-      if (!dragging && idle > 3) yaw += (.55 + Math.sin(clock * .25) * .3 - yaw) * (1 - Math.exp(-dt * .8));   // langsames Schwenken
+      if (!dragging && idle > 3) {
+        if (stage === 'tune') bayYaw += (1 + Math.sin(clock * .22) * .4 - bayYaw) * (1 - Math.exp(-dt * .8));
+        else yaw += (.55 + Math.sin(clock * .25) * .3 - yaw) * (1 - Math.exp(-dt * .8));   // langsames Schwenken
+      }
+      updateDrive(dt);
+      // Licht der Tuning-Box an, sobald ein Auto hineinfährt
+      bayPower += ((stage === 'select' ? 0 : 1) - bayPower) * (1 - Math.exp(-dt * 2.5));
+      bayLight.intensity = 900 * bayPower; barMat.color.setScalar(bayPower);
+      bayNeon.color.setHSL(.53, 1, .2 + .4 * bayPower);
+      if (scanT >= 0) { scanT += dt; const v = Math.min(1, scanT / 1.6); scan.visible = v < 1; scan.position.z = -4.6 + 9.2 * v; if (v >= 1) scanT = -1; }
+      placeLights(R, R + (bay.position.z - R) * camBlend);
       spot.material.color.setHSL(.53, 1, .55 + Math.sin(clock * 3) * .08);
       discRing.material.color.setHSL(.2, 1, .5 + Math.sin(performance.now() * .002) * .06);
       const W = innerWidth, H = innerHeight, tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       const fitW = 2.7 / (tv * camera.aspect * frame.w), fitH = 1.25 / (tv * frame.h);
       const d = Math.max(fitW, fitH) * (dist / 9);
-      camera.position.set(Math.sin(yaw) * d, .75 + Math.sin(pitch) * d, R + Math.cos(yaw) * d);
-      camera.lookAt(0, .7, R);
+      // Kamera: Karussell (vorderes Auto) <-> Tuning-Box, weich gemischt
+      const b = ease(camBlend), bz = bay.position.z;
+      const pA = new THREE.Vector3(Math.sin(yaw) * d, .75 + Math.sin(pitch) * d, R + Math.cos(yaw) * d);
+      const pB = new THREE.Vector3(Math.sin(bayYaw) * d, .75 + Math.sin(pitch) * d, bz + Math.cos(bayYaw) * d);
+      camera.position.lerpVectors(pA, pB, b);
+      camera.lookAt(0, .7, R + (bz - R) * b);
       camera.setViewOffset(W, H, (.5 - frame.cx) * W, (.5 - frame.cy) * H, W, H);
       const exp = renderer.toneMappingExposure; renderer.toneMappingExposure = 1.05;
       renderer.render(scene, camera);
       renderer.toneMappingExposure = exp;
     },
-    _debug: { get draft() { return draft; }, get saved() { return saved; }, get lvDraft() { return lvDraft; }, get view() { return view; }, pendingList, pendingCost, commit, loadSlot }
+    _debug: { get stage() { return stage; }, get carObj() { return car; }, get bayZ() { return bay.position.z; }, get draft() { return draft; }, get saved() { return saved; }, get lvDraft() { return lvDraft; }, get view() { return view; }, pendingList, pendingCost, commit, loadSlot }
   };
 }
