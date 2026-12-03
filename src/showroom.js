@@ -167,6 +167,10 @@ export function createShowroom(o) {
     if (Math.abs(targetAngle - angle) > .02) return;            // Teller dreht noch
     stage = 'in'; animT = 0; scanT = -1;
     scene.attach(car);
+    // Drehung sauber als reine Gierdrehung setzen: three.js zerlegt 180° sonst oft in X=180°/Z=180°,
+    // und das Eintauchen (rotation.x) würde das Auto auf den Kopf stellen
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quaternion);
+    car.rotation.set(0, Math.atan2(fwd.x, fwd.z), 0);
     drive = { car, from: car.position.clone(), to: new THREE.Vector3(0, car.position.y, bay.position.z), rotY: car.rotation.y, last: car.position.z };
     o.sfx?.start?.();
     refresh(false);
