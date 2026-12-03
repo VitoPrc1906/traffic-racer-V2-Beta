@@ -201,6 +201,8 @@ async function loadCarModel(index){
   }
   const source=await carModelCache.get(index);
   const clone=source.clone(true);
+  /* Drehung eindeutig setzen: beim Kopieren wird 180° sonst oft als X=180°/Z=180° gespeichert (rotation.y = 0!) -> Verkehr stand verkehrt herum */
+  clone.rotation.set(0,Math.PI,0);
   clone.userData.rollingWheels=[];
   clone.traverse(o=>{
     if(o.isMesh){
