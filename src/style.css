@@ -195,3 +195,19 @@ aside{top:112px;left:28px;width:190px;z-index:3}.glass{border-radius:13px;paddin
 /* Global modal visibility fix: hidden screens must stay hidden after later .screen rules. */
 .screen.hidden{display:none !important;visibility:hidden !important;pointer-events:none !important}
 .screen:not(.hidden){visibility:visible;pointer-events:auto}
+
+/* POLIZEI-HUD */
+header #mute{margin-left:0;font-size:15px}
+.wanted{border-color:#ff3b4a55!important;background:#12070dcc!important}
+.wanted .stars{display:flex;gap:3px;margin:4px 0 2px;font-size:19px;line-height:1}
+.wanted .stars i{font-style:normal;color:#ffffff26}
+.wanted .stars i.on{color:#ffd23f;text-shadow:0 0 10px #ffb400}
+.wanted .lbl{display:block;margin-top:7px;font-size:7px!important;letter-spacing:2px;color:#c3a7b0!important}
+.wanted .bar{margin-top:4px}
+.wanted .bust i{width:0;background:linear-gradient(90deg,#ff3b4a,#ff7a3b)}
+.wanted .escape i{width:0;background:linear-gradient(90deg,#3bff9a,#d9ff3f)}
+.wanted.pulse{animation:wantedPulse .7s ease-out 2}
+@keyframes wantedPulse{0%{transform:scale(1);box-shadow:0 0 0 #ff3b4a}40%{transform:scale(1.06);box-shadow:0 0 28px #ff3b4a}100%{transform:scale(1)}}
+#policeFlash{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;box-shadow:inset 70px 0 90px -60px #ff1f3a,inset -70px 0 90px -60px #1f4dff}
+#policeFlash.on{opacity:1;animation:policeFlash .5s steps(1) infinite}
+@keyframes policeFlash{0%{box-shadow:inset 90px 0 110px -60px #ff1f3a,inset -40px 0 60px -50px #1f4dff}50%{box-shadow:inset 40px 0 60px -50px #ff1f3a,inset -90px 0 110px -60px #1f4dff}}
