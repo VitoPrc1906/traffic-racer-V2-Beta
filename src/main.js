@@ -1090,6 +1090,8 @@ function redeemCode(){const inp=$('codeInput'),raw=(inp.value||'').trim().toLowe
   if(used[h]){$('codeHint').textContent='⚠ Dieser Code wurde schon eingelöst';return}
   used[h]=Date.now();db.set('redeemedCodes',used);credits+=c.credits;db.set('credits',credits);$('coins').textContent=credits;$('wallet').textContent=credits;inp.value='';
   const txt='🎁 CODE EINGELÖST: +'+c.credits.toLocaleString('de-DE')+' CREDITS';$('codeHint').textContent='✓ '+txt.slice(3);message(txt);sfx.reward?.(3)}
+/* Verkehrsrichtung umgeschaltet: stehengebliebene Autos des letzten Rennens entfernen (sonst zeigt der Hintergrund noch die alte Richtung) */
+document.querySelectorAll('[data-traffic]').forEach(b=>b.addEventListener('click',()=>{if(!playing){traffic.forEach(x=>releaseTraffic(x));traffic=[]}}));
 $('codeRedeem').onclick=redeemCode;$('codeInput').addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();redeemCode()}});$('codeInput').addEventListener('keyup',e=>e.stopPropagation());
 $('trophies').onclick=()=>{runSys.renderTrophies();$('trophyScreen').classList.remove('hidden')};$('closeTrophies').onclick=()=>$('trophyScreen').classList.add('hidden');
 /* FPS messen; im AUTO-Modus nach 4 s Fahrt einmalig eine Stufe senken, wenn unter 42 FPS */
