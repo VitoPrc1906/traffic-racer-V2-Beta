@@ -15,7 +15,7 @@ export function createShowroom(o) {
   const { renderer, cars } = o;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x06080c);
-  scene.fog = new THREE.Fog(0x06080c, 16, 42);
+  scene.fog = new THREE.Fog(0x06080c, 26, 70);
   const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, .1, 120);
 
   // Spiegelungen im Lack: Studio-Umgebung (einmalig vorberechnet)
@@ -31,17 +31,17 @@ export function createShowroom(o) {
   }
 
   // ---------- Halle ----------
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 72), new THREE.MeshStandardMaterial({ color: 0x0d1015, roughness: .3, metalness: .5 }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 96), new THREE.MeshStandardMaterial({ color: 0x0d1015, roughness: .3, metalness: .5 }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-  const grid = new THREE.GridHelper(60, 40, 0x1f2a38, 0x131a23); grid.position.y = .003; scene.add(grid);
-  const wall = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 13, 64, 1, true), new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: .9, side: THREE.BackSide }));
-  wall.position.y = 6.5; scene.add(wall);
+  const grid = new THREE.GridHelper(96, 64, 0x1f2a38, 0x131a23); grid.position.y = .003; scene.add(grid);
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(36, 36, 15, 96, 1, true), new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: .9, side: THREE.BackSide }));
+  wall.position.y = 7.5; scene.add(wall);
   const neonA = new THREE.MeshBasicMaterial({ color: 0xd9ff3f }), neonB = new THREE.MeshBasicMaterial({ color: 0x31c8ff });
-  for (let i = 0; i < 24; i++) {
-    const a = i / 24 * Math.PI * 2, strip = new THREE.Mesh(new THREE.BoxGeometry(.12, 7, .12), i % 2 ? neonA : neonB);
-    strip.position.set(Math.sin(a) * 21.7, 4.2, Math.cos(a) * 21.7); scene.add(strip);
+  for (let i = 0; i < 40; i++) {
+    const a = i / 40 * Math.PI * 2, strip = new THREE.Mesh(new THREE.BoxGeometry(.14, 8, .14), i % 2 ? neonA : neonB);
+    strip.position.set(Math.sin(a) * 35.6, 4.6, Math.cos(a) * 35.6); scene.add(strip);
   }
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(21.6, .06, 6, 160), neonB); ring.rotation.x = Math.PI / 2; ring.position.y = .6; scene.add(ring);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(35.5, .07, 6, 200), neonB); ring.rotation.x = Math.PI / 2; ring.position.y = .6; scene.add(ring);
   for (const x of [-4.5, 0, 4.5]) { const panel = new THREE.Mesh(new THREE.BoxGeometry(2.4, .08, 11), new THREE.MeshBasicMaterial({ color: 0xf2f6ff })); panel.position.set(x, 9.5, 0); scene.add(panel); }
   const table = new THREE.Group(); scene.add(table);
   // großer Drehteller (Radius wird an die Anzahl der Autos angepasst), Autos im Kreis darauf
@@ -95,7 +95,7 @@ export function createShowroom(o) {
   function buildRing() {
     carousel.forEach(e => { e.token = -1; }); ringGroup.clear(); car = null;
     const l = list();
-    R = l.length <= 1 ? 0 : Math.max(4.6, l.length * 2.9 / (Math.PI * 2));
+    R = l.length <= 1 ? 0 : Math.max(6.5, l.length * 4.6 / (Math.PI * 2));   // 4,6 m von Auto zu Auto
     const D = R + 3.4; disc.scale.set(D, 1, D); discRing.scale.set(D + .05, D + .05, 1);
     placeLights(R);
     carousel = l.map((i, k) => {
