@@ -1,4 +1,4 @@
-import * as THREE from 'three';import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';import { buildAmalfiCoast, scrollCoast } from './coastEnvironment.js';import './style.css';
+import * as THREE from 'three';import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';import { buildAmalfiCoast, scrollCoast } from './coastEnvironment.js';import { scrollWorld, disposeWorld } from './worldKit.js';import { buildGreenHighway, GREEN_HORIZON } from './worlds/greenHighway.js';import './style.css';
 const $=id=>document.getElementById(id),db={get(k,d){try{return JSON.parse(localStorage.getItem('trv_'+k))??d}catch{return d}},set(k,v){localStorage.setItem('trv_'+k,JSON.stringify(v))}};
 const cars=[
 ['HYPERCAR',0xe8edf4,0,1.55,'hypercar.glb'],
@@ -388,6 +388,16 @@ let selectedMap = db.get("map", 0);
 if (!Number.isInteger(selectedMap) || selectedMap < 0 || selectedMap > 4) selectedMap = 0;
 let mapStaticObjects = [];
 const USE_LEGACY_COAST_SEA=false;
+// Neue Welten (World Kit). Karten ohne Eintrag nutzen weiter buildRebornLandmarks.
+const WORLD_BUILDERS={2:buildGreenHighway};
+let worldEnvironment=null;
+function setWorldEnvironment(index){
+  if(worldEnvironment){scene.remove(worldEnvironment);disposeWorld(worldEnvironment);worldEnvironment=null;}
+  const builder=WORLD_BUILDERS[index];
+  if(!builder) return;
+  try{worldEnvironment=builder();scene.add(worldEnvironment);}
+  catch(error){console.error("Fehler beim Aufbau der Welt",index,error);}
+}
 
 function addMapProp(object,x,y,z){
   object.position.set(x,y,z);
@@ -657,7 +667,7 @@ function applyMap(index){
   index=Math.max(0,Math.min(4,index));
   selectedMap=index;
   db.set("map",index);
-  ground.visible=index!==0;
+  ground.visible=index!==0&&!WORLD_BUILDERS[index];
   coastLoadToken++;
   if(coastEnvironment){
     scene.remove(coastEnvironment);
@@ -673,7 +683,7 @@ function applyMap(index){
   const settings=[
     {sky:0xf2d6bb,soil:0x8c9b62,road:0x242a30,sun:0xffd3a0,power:2.7,near:140,far:560,fog:0xf2d6bb},
     {sky:0x090d25,soil:0x171827,road:0x171923,sun:0x7777ff,power:.65,near:65,far:290,fog:0x11152d},
-    {sky:0x9bbbd0,soil:0x42633b,road:0x292e30,sun:0xfff0d5,power:2.3,near:100,far:400,fog:0x9bbbd0},
+    {sky:GREEN_HORIZON,soil:0x42633b,road:0x292e30,sun:0xfff0d5,power:2.5,near:140,far:560,fog:GREEN_HORIZON},
     {sky:0xe8b979,soil:0xc69b5d,road:0x51443a,sun:0xffd29b,power:2.5,near:90,far:360,fog:0xd8a86f},
     {sky:0xb9cbd9,soil:0xd5e0e7,road:0x414b54,sun:0xe2efff,power:1.8,near:75,far:300,fog:0xb9cbd9}
   ];
@@ -739,7 +749,8 @@ function applyMap(index){
     // SNOW MOUNTAINS: Berge, Tannen und Schnee
   }
 
-  if(index!==0) buildRebornLandmarks(index);
+  setWorldEnvironment(index);
+  if(index!==0&&!WORLD_BUILDERS[index]) buildRebornLandmarks(index);
 
   const cards=mapScreen.querySelectorAll("[data-map]");
   cards.forEach(card=>{
@@ -1022,7 +1033,7 @@ function awardCredits(amount,label){
 function animate(t){requestAnimationFrame(animate);let dt=Math.min((t-last)/1000,.04);last=t;if(playing){let boostOn=boost&&nitro>0;velocity=THREE.MathUtils.lerp(velocity,braking?Math.max(45,cars[chosen][3]*(105+getUpgrade(chosen,'brakes')*13)):boostOn?cars[chosen][3]*(280+getUpgrade(chosen,'engine')*5):cars[chosen][3]*(190+getUpgrade(chosen,'engine')*3),dt*(braking?3.8:1.3));if(boostOn)nitro=Math.max(0,nitro-(27-getUpgrade(chosen,'nitro')*2)*dt);/* Nitro lädt ausschließlich durch Near Misses und erfolgreiche Sprünge auf. */playerLaneX=THREE.MathUtils.clamp(playerLaneX+steer*dt*(9+getUpgrade(chosen,'handling')*.45),-5.6,5.6);player.position.x=curveX(player.position.z)+playerLaneX;jumpCooldown=Math.max(0,jumpCooldown-dt);if(jumpHeight>0||jumpVelocity>0){jumpVelocity-=48*dt;jumpHeight+=jumpVelocity*dt;if(jumpHeight<=0){jumpHeight=0;jumpVelocity=0;jumpTargets=0}}player.position.y=jumpHeight;player.rotation.z=THREE.MathUtils.lerp(player.rotation.z,-steer*.09,dt*5);let move=velocity/3.6*dt;spinVehicleWheels(player,move);survivalTime+=dt;spawn+=dt;coinTimer+=dt;score+=move*.6;
 missionState.distance+=move;db.set('missionState',missionState);
 if(comboTimer>0){comboTimer-=dt;if(comboTimer<=0){comboCount=0;combo=1;}}
-dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.position.x=curveX(o.position.z)+o.userData.offset});roadProps.forEach(o=>{o.position.z+=move;if(o.position.z>28)o.position.z-=665});if(coastEnvironment)scrollCoast(coastEnvironment,move);traffic.forEach((v,i)=>{
+dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.position.x=curveX(o.position.z)+o.userData.offset});roadProps.forEach(o=>{o.position.z+=move;if(o.position.z>28)o.position.z-=665});if(coastEnvironment)scrollCoast(coastEnvironment,move);if(worldEnvironment)scrollWorld(worldEnvironment,move);traffic.forEach((v,i)=>{
   spinVehicleWheels(v,Math.abs(v.userData.v/3.6)*dt*1.8);
   v.userData.aiTimer-=dt;
   if(v.userData.aiTimer<=0){
