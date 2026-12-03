@@ -392,3 +392,6 @@ body.in-showroom #toast{z-index:9}
   .sr-action{padding:8px!important}
   .sr-hint{display:none}
 }
+/* Touch-Knöpfe: nie markieren, kein Kontextmenü, keine Gesten des Browsers */
+#hud,#hud *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
+.controls,.controls button{touch-action:none!important}
