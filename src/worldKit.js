@@ -128,7 +128,10 @@ export function buildPeriodicTerrain({ period, left, right, rowStep = 3, heightF
 
 // Geländematerial: Farbe kommt vollständig aus dem GLSL-Block `colorGLSL`, der `vec3 col` setzen muss.
 // Verfügbar: vLocalPos, slope (0 flach .. 1 senkrecht), n1/n2/n3 (Detailrauschen), extra (aExtra), uDetail.
-export function makeTerrainMaterial(colorGLSL, { roughness = 1 } = {}) {
+// Alle Texturfrequenzen entlang z sind ganzzahlige Vielfache von 1/period -> keine Naht in der Endlosschleife.
+export function periodicScale(approx, period = 900) { return Math.max(1, Math.round(approx * period)) / period; }
+export function makeTerrainMaterial(colorGLSL, { roughness = 1, period = 900 } = {}) {
+  const f = v => periodicScale(v, period).toFixed(7);
   const noise = makeNoiseTexture();
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness, metalness: 0 });
   mat.onBeforeCompile = shader => {
@@ -140,10 +143,10 @@ export function makeTerrainMaterial(colorGLSL, { roughness = 1 } = {}) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vLocalPos;\nvarying vec3 vLocalNormal;\nvarying float vExtra;\nuniform sampler2D uDetail;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         float slope = 1.0 - clamp(abs(normalize(vLocalNormal).y), 0.0, 1.0);
-        float n1 = texture2D(uDetail, vLocalPos.xz * 0.13).r;
-        float n2 = texture2D(uDetail, vLocalPos.xz * 0.021 + 0.37).r;
-        float n3 = texture2D(uDetail, vLocalPos.xz * 0.0047 + 0.71).r;
-        float strata = texture2D(uDetail, vec2((vLocalPos.x + vLocalPos.z) * 0.012, vLocalPos.y * 0.09)).r;
+        float n1 = texture2D(uDetail, vLocalPos.xz * ${f(0.13)}).r;
+        float n2 = texture2D(uDetail, vLocalPos.xz * ${f(0.021)} + 0.37).r;
+        float n3 = texture2D(uDetail, vLocalPos.xz * ${f(0.0047)} + 0.71).r;
+        float strata = texture2D(uDetail, vec2((vLocalPos.x + vLocalPos.z) * ${f(0.012)}, vLocalPos.y * 0.09)).r;
         float extra = vExtra;
         vec3 col = vec3(0.5);
         ${colorGLSL}
