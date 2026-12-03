@@ -781,14 +781,12 @@ function applyMap(index){
     card.classList.toggle("selected",Number(card.dataset.map)===index);
   });
 
-  message("MAP: "+mapNames[index]);
+  message("MAP: "+mapNames[index]);const mapNameEl=document.getElementById("mapName");if(mapNameEl)mapNameEl.textContent=mapNames[index];
 }
 
 // Map-Auswahlmenü
-const mapButton=document.createElement("button");
-mapButton.className="alt";
-mapButton.textContent="MAP SELECT / WELTEN";
-$("menu").querySelector("section").insertBefore(mapButton,$("settings"));
+/* MENÜ-SYSTEM: Kacheln/Chips stehen in index.html; hier nur verbunden */
+const mapButton=$("maps");
 
 const mapScreen=document.createElement("div");
 mapScreen.id="mapScreen";
@@ -808,23 +806,18 @@ mapScreen.innerHTML=`
     </div>
   </section>`;
 $("hud").appendChild(mapScreen);
-const careerButton=document.createElement('button');
-careerButton.className='alt';careerButton.textContent='KARRIERE / MISSIONEN';
-$("menu").querySelector("section").insertBefore(careerButton,$("settings"));
-const dailyButton=document.createElement('button');
-dailyButton.className='alt';dailyButton.textContent='DAILY REWARD';
-$("menu").querySelector("section").insertBefore(dailyButton,$("settings"));
+const careerButton=$('career');
 const careerScreen=document.createElement('div');
 careerScreen.className='screen hidden';careerScreen.id='careerScreen';
-careerScreen.innerHTML='<section class="feature-panel"><button class="x" id="closeCareer">×</button><label>CAREER / CHALLENGES</label><h2>TAGESMISSIONEN</h2><div id="missionList"></div><p class="muted">Missionen erneuern sich täglich. Fortschritt wird lokal gespeichert.</p></section>';
+careerScreen.innerHTML='<section class="feature-panel"><button class="x" id="closeCareer">×</button><label>CAREER / CHALLENGES</label><h2>KARRIERE</h2><h3 class="sub">TAGESBONUS</h3><p id="dailyText"></p><button class="go" id="claimDaily">BELOHNUNG ABHOLEN</button><h3 class="sub">TAGESMISSIONEN</h3><div id="missionList"></div><p class="muted">Missionen und Bonus erneuern sich täglich. Fortschritt wird lokal gespeichert.</p></section>';
 $("hud").appendChild(careerScreen);
 const dailyScreen=document.createElement('div');
 dailyScreen.className='screen hidden';dailyScreen.id='dailyScreen';
-dailyScreen.innerHTML='<section class="feature-panel"><button class="x" id="closeDaily">×</button><label>LOGIN BONUS</label><h2>DAILY REWARD</h2><p id="dailyText"></p><button class="go" id="claimDaily">BELOHNUNG ABHOLEN</button></section>';
+dailyScreen.innerHTML='<section class="feature-panel"><button class="x" id="closeDaily">×</button></section>';/* Tagesbonus steht jetzt im Karriere-Fenster */
 $("hud").appendChild(dailyScreen);
 careerButton.onclick=()=>{renderMissions();careerScreen.classList.remove('hidden');};
 const closeCareerScreen=()=>{careerScreen.classList.add('hidden');careerScreen.style.setProperty('display','none','important');careerScreen.setAttribute('aria-hidden','true');};
-const openCareerScreen=()=>{renderMissions();careerScreen.style.removeProperty('display');careerScreen.classList.remove('hidden');careerScreen.setAttribute('aria-hidden','false');};
+const openCareerScreen=()=>{renderMissions();renderDaily();careerScreen.style.removeProperty('display');careerScreen.classList.remove('hidden');careerScreen.setAttribute('aria-hidden','false');};
 careerButton.onclick=openCareerScreen;
 careerScreen.querySelector('#closeCareer').addEventListener('click',(event)=>{event.preventDefault();event.stopPropagation();closeCareerScreen();});
 document.addEventListener('click',(event)=>{if(event.target.closest?.('#closeCareer')){event.preventDefault();event.stopImmediatePropagation();closeCareerScreen();}else if(event.target===careerScreen){closeCareerScreen();}},{capture:true});
@@ -840,7 +833,7 @@ const openDailyReward=()=>{
   dailyScreen.classList.remove('hidden');
   dailyScreen.setAttribute('aria-hidden','false');
 };
-dailyButton.addEventListener('click',openDailyReward);
+
 // Capture clicks before any game/canvas handlers. This also works if a child
 // element or another overlay interferes with ordinary bubbling handlers.
 document.addEventListener('click',(event)=>{
@@ -989,8 +982,8 @@ const showroom=createShowroom({renderer,cars,loadCarModel,db,getUpgrade,message,
   onStyleChanged:(i,st)=>{if(i===chosen)applyCarStyle(player,st)},
   onClose:()=>openGarage(false)});
 function openGarage(v,mode='garage'){showroom.setOpen(v,mode);$('garageScreen').classList.add('hidden');$('menu').classList.toggle('hidden',v);$('carname').textContent=cars[chosen][0]}
-$('garage').onclick=()=>openGarage(true,'garage');$('garage').textContent='GARAGE · TUNING';
-/* AUTOHAUS-Knopf im Menü (vor der Garage) */{const shopBtn=document.createElement('button');shopBtn.className='alt shop-btn';shopBtn.id='shop';shopBtn.textContent='AUTOHAUS · AUTOS KAUFEN';$('garage').before(shopBtn);shopBtn.onclick=()=>openGarage(true,'shop');}$('closeGarage').onclick=()=>openGarage(false);
+$('garage').onclick=()=>openGarage(true,'garage');$('shop').onclick=()=>openGarage(true,'shop');$('chipCar').onclick=()=>openGarage(true,'garage');$('chipMap').onclick=()=>mapScreen.classList.remove('hidden');
+/* Alle Unterfenster gleich: "← ZURÜCK" oben links */document.querySelectorAll('.screen section > .x').forEach(b=>b.textContent='← ZURÜCK');$('closeGarage').onclick=()=>openGarage(false);
 /* LACK & FELGEN: gekaufte Varianten gelten für alle Autos; Auswahl je Auto */
 function renderCustoms(){
   const style=db.get('carStyle',{})||{},own=db.get('customsOwned',{})||{},cur=style[chosen]||{};

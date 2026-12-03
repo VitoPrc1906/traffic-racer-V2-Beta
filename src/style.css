@@ -457,3 +457,65 @@ body.ctl-tilt .controls{justify-content:space-between!important}
 #runTimer small{display:block;font:800 10px Inter;letter-spacing:2px;color:#d9ff3f;text-align:center;margin-top:-2px}
 .runch .list .daily{border-color:#ffb02e88!important}.runch .list .daily span{color:#ffcf7a}
 .runch .list .daily i{background:#ffb02e!important}
+
+/* ===================== MENÜ-SYSTEM (einheitlich) =====================
+   Bausteine: Panel (section) · Kopf (← ZURÜCK, Label, Titel) · Block-Überschrift · Auswahl-Raster (.modes) · Chip · Kachel · Haupt-Knopf (.go)
+   Farben: Akzent Grün #d9ff3f (Auswahl/Start) · Cyan #45d5ff (Labels) · Gold #ffcf7a (Preise/Geld) */
+:root{--panel:linear-gradient(150deg,#0c1828f2,#060c15f2 70%);--line:#ffffff1c;--tile:#0e1a28;--muted:#93a4b7}
+/* --- Panel aller Fenster --- */
+.screen section{border:1px solid var(--line)!important;border-radius:20px!important;background:var(--panel)!important;box-shadow:0 25px 90px #000b!important}
+.screen section:not(.hub):before{content:"";position:absolute;left:-1px;top:22px;bottom:22px;width:3px;border-radius:3px;background:linear-gradient(180deg,#d9ff3f,#45d5ff)}
+.screen section>.x{position:static!important;display:inline-flex!important;align-items:center;margin:0 0 14px!important;padding:9px 14px!important;border-radius:9px!important;background:#0d1827!important;border:1px solid #ffffff30!important;color:#fff!important;font:800 11px Inter!important;letter-spacing:1px;width:auto!important;height:auto!important}
+.screen section>.x:hover{border-color:#45d5ff99!important}
+.screen section>label{display:block;font-size:9px;letter-spacing:3px;color:#45d5ff!important;font-weight:900}
+.screen section>h2{font:900 clamp(34px,6vw,46px)/1 'Barlow Condensed';letter-spacing:.5px;margin:4px 0 14px}
+.screen section>h2 em{color:#d9ff3f;font-style:normal}
+.screen section h3.sub{font:800 14px 'Barlow Condensed';letter-spacing:2px;color:#45d5ff;margin:18px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
+.screen section h3.sub:first-of-type{border-top:0;padding-top:0}
+/* --- Hauptmenü --- */
+#menu section.hub{width:min(600px,94vw);padding:22px 24px 18px!important}
+#menu section.hub:after,#menu section.hub:before{display:none}
+.hub-top{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.hub-brand{display:flex;align-items:center;gap:10px}
+.hub-brand b{display:grid;place-items:center;width:36px;height:36px;border-radius:9px;background:#d9ff3f;color:#101609;font:900 19px 'Barlow Condensed'}
+.hub-brand span{font:900 15px 'Barlow Condensed';letter-spacing:1.5px}.hub-brand small{display:block;font:700 8px Inter;letter-spacing:2px;color:var(--muted)}
+.hub-kpi{margin-left:auto;display:flex;gap:18px;text-align:right}
+.hub-kpi small{display:block;font:900 8px Inter;letter-spacing:2px;color:#45d5ff}.hub-kpi strong{font:800 22px 'Barlow Condensed'}
+.hub-kpi div:last-child strong{color:#ffcf7a}
+.hub-hero{padding:14px 0 4px}
+#menu .hub h1{font-size:clamp(54px,8vw,88px);line-height:.8;margin:12px 0 10px}
+#menu .hub .hub-hero p{font-size:12px;margin:0;color:#aebccb}
+.hub-block{margin-top:14px}
+.hub-head{display:flex;align-items:center;margin-bottom:7px}
+.hub-head span{font:900 9px Inter;letter-spacing:3px;color:#45d5ff}
+#menu .hub .modes{margin:0}
+#menu .hub .modes button{min-height:40px}
+#menu .hub .modes button.active{background:#1a2414;border-color:#d9ff3f;color:#d9ff3f}
+#menu .hub .mode-hint{margin:7px 0 0;min-height:0}
+.hub-setup{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.chip{position:relative;text-align:left;padding:9px 28px 9px 12px;border-radius:11px;border:1px solid var(--line);background:var(--tile);color:#fff;cursor:pointer;pointer-events:auto}
+.chip small{display:block;font:900 8px Inter;letter-spacing:2px;color:var(--muted)}.chip b{font:800 17px 'Barlow Condensed';letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.chip i{position:absolute;right:11px;top:50%;transform:translateY(-50%);font-style:normal;font-size:20px;color:#d9ff3f}
+.chip:hover,.hub-nav button:hover{border-color:#45d5ff88}
+#menu .hub .go{width:100%;margin:16px 0 0}
+.hub-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.hub-nav button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 6px 10px;border-radius:12px;border:1px solid var(--line);background:var(--tile);color:#fff;cursor:pointer;pointer-events:auto}
+.hub-nav i{font-style:normal;font-size:20px;line-height:1.1}.hub-nav b{font:800 14px 'Barlow Condensed';letter-spacing:1px}.hub-nav small{font:700 8px Inter;color:var(--muted);letter-spacing:.5px}
+.hub-nav #shop b{color:#ffcf7a}.hub-nav #garage b{color:#d9ff3f}
+#menu .hub .tip{display:block;text-align:center;margin-top:12px}
+#menu .hub .results{margin:12px 0 0}
+@media (max-width:600px){
+  #menu section.hub{padding:14px 14px 12px!important}
+  .hub-brand span{font-size:13px}.hub-kpi{gap:12px}.hub-kpi strong{font-size:18px}
+  #menu .hub h1{font-size:44px!important;margin:8px 0 6px!important}
+  #menu .hub .hub-hero p{font-size:10px!important;line-height:1.4}
+  .hub-block{margin-top:10px}
+  #menu .hub .modes button{min-height:36px}
+  .chip b{font-size:15px}
+  .hub-nav{gap:6px}.hub-nav button{padding:9px 4px 8px}.hub-nav b{font-size:12px}.hub-nav small{font-size:7px}
+  #menu .hub .tip{display:none}
+}
+@media (max-height:500px) and (orientation:landscape){
+  #menu .hub h1{font-size:38px!important}#menu .hub .hub-hero p{font-size:10px!important}
+  .hub-nav{grid-template-columns:repeat(6,1fr)}.hub-nav small{display:none}
+}
