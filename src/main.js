@@ -876,7 +876,7 @@ async function addTraffic(){
     if(!playing)return;
 
     v.scale.multiplyScalar(.88+Math.random()*.10);
-    v.rotation.y+=Math.PI;
+    /* Das Modell zeigt nach dem Laden schon in Fahrtrichtung (Nase -z): Verkehr in gleicher Richtung zeigt dir das Heck */
     const roll=Math.random();
     const behavior=runSys.trafficDir==='oncoming'?'oncoming'/* Verkehrsrichtung GEGENVERKEHR: alle Autos kommen entgegen */:roll<.42?'lane-changer':roll<.67?'blocker':'cruiser';
     v.userData.laneChanger=behavior!=='oncoming'||Math.random()<.3;/* nur ein Teil des Gegenverkehrs wechselt die Spur */
@@ -887,7 +887,7 @@ async function addTraffic(){
     v.userData.v=behavior==='oncoming'?-(55+Math.random()*35):behavior==='blocker'?(12+Math.random()*10):(24+Math.random()*38);
     v.userData.overtaken=false;
     if(behavior==='blocker')v.scale.multiplyScalar(1.12);
-    if(behavior==='oncoming')v.rotation.y+=Math.PI;
+    if(behavior==='oncoming')v.rotation.y+=Math.PI;/* Gegenverkehr: Front zu dir */
     v.position.set(curveX(-225)+lane,0,-225);
 
     scene.add(v);
