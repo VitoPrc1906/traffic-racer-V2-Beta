@@ -882,7 +882,7 @@ async function addTraffic(){
     v.scale.multiplyScalar(.88+Math.random()*.10);
     v.rotation.y+=Math.PI;
     const roll=Math.random();
-    const behavior=roll<(runSys.mode==='oncoming'?.55:survivalTime>35?.16:0)?'oncoming':roll<.42?'lane-changer':roll<.67?'blocker':'cruiser';
+    const behavior=roll<(runSys.mode==='oncoming'?.55:0)?'oncoming'/* Geisterfahrer nur im Modus GEGENVERKEHR */:roll<.42?'lane-changer':roll<.67?'blocker':'cruiser';
     v.userData.lane=lane;
     v.userData.targetLane=lane;
     v.userData.behavior=behavior;
