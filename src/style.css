@@ -301,3 +301,94 @@ body.garage-3d #garageScreen .car-grid{grid-template-columns:repeat(2,1fr)}
   .sr-info{min-width:0;flex:1;padding:10px 12px}.sr-name{font-size:28px;margin-bottom:6px}.sr-stats{grid-template-columns:1fr 1fr;gap:4px 10px;margin-bottom:8px}
   .sr-prev,.sr-next{width:42px;height:42px}.sr-hint{display:none}
 }
+
+/* ===================== HANDY-ANPASSUNG ===================== */
+/* Touch: kein Zoomen per Doppeltipp, kein Markieren, kein Nachfedern */
+html{-webkit-text-size-adjust:100%;overscroll-behavior:none}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* Alle Fenster passen in den sichtbaren Bereich (auch mit Browserleisten) und scrollen bei Bedarf */
+.screen section{max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+/* Touch-Knöpfe auf jedem Touch-Gerät (auch Handy quer, das breiter als 700 px ist) */
+@media (pointer:coarse){.controls{display:flex!important}}
+
+/* Garage offen: Renn-Anzeige ausblenden */
+body.in-showroom #hud>header,body.in-showroom #hud>aside,body.in-showroom .controls,body.in-showroom #copRadar,body.in-showroom #runTimer,body.in-showroom #policeFlash,body.in-showroom #fps{display:none!important}
+body.in-showroom #toast{z-index:9}
+
+/* ---------- Hochformat / schmale Handys ---------- */
+@media (max-width:600px){
+  header{padding:calc(env(safe-area-inset-top) + 8px) 10px 8px!important;gap:8px!important}
+  header .brand{display:none!important}
+  .metrics{gap:14px!important;margin-left:0!important;flex:1}
+  .metrics div{font-size:7px!important}
+  .metrics strong{font-size:20px!important}
+  header button{padding:7px 10px!important;font-size:15px!important}
+  aside{top:calc(env(safe-area-inset-top) + 60px)!important;left:8px!important;width:136px!important}
+  aside>.glass:first-child{display:none!important}
+  .glass{padding:7px 9px!important;margin-bottom:6px!important}
+  .runch .list{gap:4px}.runch .list div{font-size:8px}
+  .wanted .stars{font-size:15px}
+  .controls{bottom:calc(env(safe-area-inset-bottom) + 14px)!important;padding:0 12px!important}
+  .controls button{width:70px!important;height:70px!important;font-size:22px!important}
+  .controls #boost,.controls #jump{font-size:13px!important}
+  #toast{bottom:calc(env(safe-area-inset-bottom) + 100px)!important;max-width:92vw;text-align:center;white-space:normal}
+  #copRadar{bottom:calc(env(safe-area-inset-bottom) + 190px)!important}
+  #runTimer{top:calc(env(safe-area-inset-top) + 56px)!important;font-size:34px!important}
+  #menu{padding:calc(env(safe-area-inset-top) + 10px) 10px calc(env(safe-area-inset-bottom) + 10px)!important}
+  #menu section{padding:20px 16px!important}
+  #menu h1{font-size:56px!important;margin:12px 0 10px!important}
+  #menu p{font-size:11px}
+  #menu .stats{gap:14px!important;padding:10px 0!important;margin:12px 0!important}
+  .go,.alt{padding:13px!important}
+  .modes button{padding:9px 2px;font-size:9px}
+  .res-grid{grid-template-columns:repeat(3,1fr);gap:6px}.res-grid div b{font-size:15px}
+  .trophies .lb,.trophies .ach{grid-template-columns:1fr}
+  .gfx-options{grid-template-columns:repeat(2,1fr)!important}
+}
+
+/* ---------- Garage im Hochformat ---------- */
+@media (max-width:760px){
+  .sr-top{padding:calc(env(safe-area-inset-top) + 8px) 12px 8px!important;gap:10px}
+  .sr-back{padding:8px 10px;font-size:10px}
+  .sr-title small{font-size:7px}.sr-title b{font-size:20px!important}
+  .sr-credits b{font-size:17px!important}
+  .sr-panel{left:6px!important;right:6px!important;bottom:calc(env(safe-area-inset-bottom) + 6px)!important;height:40dvh!important;border-radius:14px}
+  .sr-bottom{left:6px!important;right:6px!important;bottom:calc(40dvh + env(safe-area-inset-bottom) + 12px)!important;gap:6px}
+  .sr-info{padding:8px 10px!important;border-radius:12px}
+  .sr-idx{font-size:7px}
+  .sr-name{font-size:22px!important;margin:2px 0 6px!important}
+  .sr-stats{grid-template-columns:1fr 1fr!important;gap:3px 10px!important;margin-bottom:7px!important}
+  .sr-stat small{font-size:7px}.sr-stat i{height:4px;margin-top:2px}
+  .sr-action{padding:9px!important;font-size:11px!important}
+  .sr-prev,.sr-next{width:38px!important;height:38px!important;font-size:14px}
+  .sr-tabs button{padding:11px 2px;font-size:9px}
+  .sr-content,.sr-perf{padding:2px 10px 10px}
+  .sr-content h3{font-size:13px;margin:10px 0 6px}
+  .sr-content .swatches,.sr-content .swatches.opt{grid-template-columns:repeat(3,1fr)}
+  .swatches .sw{padding:6px 3px}.swatches .sw i{width:24px;height:24px}
+  body.in-showroom #toast{bottom:calc(40dvh + 160px)!important}
+}
+
+/* ---------- Handy quer (niedrige Höhe) ---------- */
+@media (max-height:500px) and (orientation:landscape){
+  header{padding:calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 12px) 6px calc(env(safe-area-inset-left) + 12px)!important}
+  .brand small{display:none}
+  .metrics strong{font-size:19px!important}
+  aside{top:54px!important;left:calc(env(safe-area-inset-left) + 10px)!important;width:150px!important}
+  aside>.glass:first-child{display:none!important}
+  .glass{padding:6px 9px!important;margin-bottom:5px!important}
+  .controls{bottom:calc(env(safe-area-inset-bottom) + 10px)!important;padding:0 calc(env(safe-area-inset-right) + 16px) 0 calc(env(safe-area-inset-left) + 16px)!important}
+  .controls button{width:62px!important;height:62px!important}
+  #toast{bottom:84px!important}
+  #copRadar{bottom:110px!important}
+  #menu h1{font-size:46px!important;margin:8px 0!important}
+  .sr-top{padding:6px 12px!important}.sr-title b{font-size:20px!important}
+  .sr-panel{top:52px!important;bottom:8px!important;right:calc(env(safe-area-inset-right) + 8px)!important;width:min(380px,46vw)!important}
+  .sr-bottom{left:calc(env(safe-area-inset-left) + 8px)!important;bottom:8px!important;max-width:calc(54vw - 24px)!important}
+  .sr-info{padding:8px 10px!important;min-width:0!important}
+  .sr-name{font-size:22px!important;margin:2px 0 5px!important}
+  .sr-stats{grid-template-columns:1fr 1fr!important;gap:3px 10px!important;margin-bottom:6px!important}
+  .sr-action{padding:8px!important}
+  .sr-hint{display:none}
+}

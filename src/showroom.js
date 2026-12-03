@@ -155,25 +155,42 @@ export function createShowroom(o) {
     refresh(false);
   }
 
+  // Freier Bereich für das Auto (zwischen Kopfzeile, Info-Karte und Panel) -> Bildmitte dorthin verschieben
+  let frame = { cx: .5, cy: .5, w: 1, h: 1 };
+  function measure() {
+    if (!open) return;
+    const W = innerWidth, H = innerHeight;
+    const top = $('.sr-top').getBoundingClientRect(), panel = $('.sr-panel').getBoundingClientRect(), info = $('.sr-info').getBoundingClientRect();
+    let x0 = 0, x1 = W, y0 = top.bottom, y1 = H;
+    if (panel.top > H * .45) { y1 = Math.min(panel.top, info.top); }       // Hochformat: Panel unten, Info darüber
+    else { x1 = panel.left; y1 = info.top > H * .4 ? info.top : H; }        // Querformat: Panel rechts
+    const w = Math.max(80, x1 - x0), h = Math.max(80, y1 - y0);
+    frame = { cx: (x0 + x1) / 2 / W, cy: (y0 + y1) / 2 / H, w: w / W, h: h / H };
+  }
   return {
     get open() { return open; },
     setOpen(v) {
       open = !!v;
       el.classList.toggle('hidden', !open);
-      if (open) { ensureEnv(); view = o.chosen(); tab = 'paint'; refresh(true); }
+      if (open) { ensureEnv(); view = o.chosen(); tab = 'paint'; refresh(true); requestAnimationFrame(measure); setTimeout(measure, 300); }
+      if (typeof document !== 'undefined') document.body.classList.toggle('in-showroom', open);
     },
     refresh: () => open && refresh(false),
-    resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); },
+    resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); requestAnimationFrame(measure); },
     render(dt) {
       idle += dt;
       if (!dragging && idle > 2.5) spin += dt * .22;
       table.rotation.y = spin;
       if (car && car.userData.pop < 1) { car.userData.pop = Math.min(1, car.userData.pop + dt * 3.5); const e = 1 - Math.pow(1 - car.userData.pop, 3); car.scale.setScalar(.001 + e * .999); }
       discRing.material.color.setHSL(.2, 1, .5 + Math.sin(performance.now() * .002) * .06);
-      // auf schmalen Bildschirmen Auto etwas nach oben (Panel unten), auf breiten nach links (Panel rechts)
-      const wide = innerWidth > 760, shiftX = wide ? 1.6 : 0, shiftY = wide ? 0 : -1.2;
-      camera.position.set(Math.sin(yaw) * dist + shiftX * Math.cos(yaw), 1.2 + pitch * dist, Math.cos(yaw) * dist - shiftX * Math.sin(yaw));
-      camera.lookAt(shiftX * Math.cos(yaw), .7 + shiftY, -shiftX * Math.sin(yaw));
+      // Abstand so wählen, dass das Auto (Radius ~2,6 m beim Drehen, Höhe ~1,5 m) in den freien Bereich passt
+      const W = innerWidth, H = innerHeight, tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const fitW = 2.7 / (tv * camera.aspect * frame.w), fitH = 1.25 / (tv * frame.h);
+      const d = Math.max(fitW, fitH) * (dist / 9);
+      camera.position.set(Math.sin(yaw) * d, .75 + Math.sin(pitch) * d, Math.cos(yaw) * d);
+      camera.lookAt(0, .7, 0);
+      // Bildmitte in den freien Bereich schieben (Kamera bleibt auf das Auto gerichtet)
+      camera.setViewOffset(W, H, (.5 - frame.cx) * W, (.5 - frame.cy) * H, W, H);
       const exp = renderer.toneMappingExposure; renderer.toneMappingExposure = 1.05;
       renderer.render(scene, camera);
       renderer.toneMappingExposure = exp;
