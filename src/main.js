@@ -854,6 +854,7 @@ mapButton.onclick=()=>mapScreen.classList.remove("hidden");
 mapScreen.querySelector("#closeMaps").onclick=()=>mapScreen.classList.add("hidden");
 mapScreen.querySelectorAll("[data-map]").forEach(card=>{
   card.onclick=()=>{
+    if(calmMode&&Number(card.dataset.map)===CALM_LOCKED_MAP){message('🔒 NEON TOKYO IST IM RUHIGEN MODUS GESPERRT');return;}/* Neon-Licht/Flackern: zu viele Reize */
     applyMap(Number(card.dataset.map));
     mapScreen.classList.add("hidden");
   };
@@ -1034,7 +1035,7 @@ function renderCustoms(){
 }
 function jump(){if(!playing||jumpCooldown>0||jumpHeight>0||jumpVelocity>0)return;jumpVelocity=17.5;jumpCooldown=1.2;jumpTargets=0;sfx.jump();message('JUMP!')}
 /* RUHIGER MODUS: weniger Licht-Reize, langsameres Spiel, ×1,5 Credits, 3 Schutzschilde pro Rennen */
-let calmMode=!!db.get('calmMode',false),shields=0,shieldT=0;const CALM_SPEED=.8,CALM_STEER=.75,CALM_TRAFFIC=1.4,CALM_CREDITS=1.5,CALM_SHIELDS=5,CALM_SHIELD_RECHARGE=40;let shieldRecharge=0;
+let calmMode=!!db.get('calmMode',false),shields=0,shieldT=0;const CALM_SPEED=.8,CALM_STEER=.75,CALM_TRAFFIC=1.4,CALM_CREDITS=1.5,CALM_SHIELDS=5,CALM_LOCKED_MAP=1,CALM_SHIELD_RECHARGE=40;let shieldRecharge=0;
 function start(){unlockAudio();sfx.start();score=0;gyroBase=null;tiltTarget=0;/* Haltung beim Start = Mitte */shields=calmMode?CALM_SHIELDS:0;shieldT=0;shieldRecharge=0;velocity=0;nitro=100;nitroDisplay=100;survivalTime=0;spawn=0;combo=1;comboCount=0;comboTimer=0;missionState.distance=missionState.distance||0;jumpHeight=0;jumpVelocity=0;jumpCooldown=0;jumpTargets=0;player.position.y=0;traffic.forEach(x=>releaseTraffic(x));traffic=[];if(runSys.mode==='daily')enterDaily();else leaveDaily();police.reset();runSys.start();$('results').classList.add('hidden');if(runSys.mode==='pursuit')police.setStartHeat(56);coins.forEach(x=>scene.remove(x));coins=[];playing=true;$('menu').classList.add('hidden');$('garageScreen').classList.add('hidden');document.body.classList.remove('garage-3d');garageStage.setOpen(false)}
 $('start').onclick=start;
 function renderMute(){$('mute').textContent=sirenMuted?'🔇':'🔊';$('mute').title=sirenMuted?'Sound aus':'Sound an'}
@@ -1092,7 +1093,7 @@ function renderGfx(){
   $('gfxHint').textContent=(gfxSetting==='auto'?'Automatisch – aktuell ':'Feste Stufe: ')+GFX[gfxLevel].name+(GFX[gfxLevel].aa?'':' · ohne Kantenglättung')+'. Kantenglättung ändert sich erst nach Neustart.';
   $('fpsToggle').textContent='FPS-ANZEIGE: '+(showFps?'AN':'AUS');
   $('musicToggle').textContent='MUSIK: '+(musicEnabled?'AN':'AUS');
-  $('calmToggle').textContent='🌿 RUHIGER MODUS: '+(calmMode?'AN':'AUS');$('calmToggle').classList.toggle('on',calmMode);document.body.classList.toggle('calm',calmMode);atmo.setCalm(calmMode);police.setCalm?.(calmMode);runSys.setTimeScale?.(calmMode?.75:1);setCalmAudio(calmMode);
+  $('calmToggle').textContent='🌿 RUHIGER MODUS: '+(calmMode?'AN':'AUS');$('calmToggle').classList.toggle('on',calmMode);document.body.classList.toggle('calm',calmMode);atmo.setCalm(calmMode);police.setCalm?.(calmMode);if(calmMode&&selectedMap===CALM_LOCKED_MAP)applyMap(0);/* Tokyo gesperrt -> Italian Coast */runSys.setTimeScale?.(calmMode?.75:1);setCalmAudio(calmMode);
   $('fps').classList.toggle('hidden',!showFps);
 }
 let showFps=!!db.get('showFps',false);
