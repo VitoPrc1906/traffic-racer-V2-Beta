@@ -1033,7 +1033,7 @@ function renderCustoms(){
 function jump(){if(!playing||jumpCooldown>0||jumpHeight>0||jumpVelocity>0)return;jumpVelocity=17.5;jumpCooldown=1.2;jumpTargets=0;sfx.jump();message('JUMP!')}
 /* RUHIGER MODUS: weniger Licht-Reize, langsameres Spiel, ×1,5 Credits, 3 Schutzschilde pro Rennen */
 let calmMode=!!db.get('calmMode',false),shields=0,shieldT=0;const CALM_SPEED=.8,CALM_STEER=.75,CALM_TRAFFIC=1.4,CALM_CREDITS=1.5,CALM_SHIELDS=3;
-function start(){unlockAudio();sfx.start();score=0;shields=calmMode?CALM_SHIELDS:0;shieldT=0;velocity=0;nitro=100;nitroDisplay=100;survivalTime=0;spawn=0;combo=1;comboCount=0;comboTimer=0;missionState.distance=missionState.distance||0;jumpHeight=0;jumpVelocity=0;jumpCooldown=0;jumpTargets=0;player.position.y=0;traffic.forEach(x=>releaseTraffic(x));traffic=[];if(runSys.mode==='daily')enterDaily();else leaveDaily();police.reset();runSys.start();$('results').classList.add('hidden');if(runSys.mode==='pursuit')police.setStartHeat(56);coins.forEach(x=>scene.remove(x));coins=[];playing=true;$('menu').classList.add('hidden');$('garageScreen').classList.add('hidden');document.body.classList.remove('garage-3d');garageStage.setOpen(false)}
+function start(){unlockAudio();sfx.start();score=0;gyroBase=null;tiltTarget=0;/* Haltung beim Start = Mitte */shields=calmMode?CALM_SHIELDS:0;shieldT=0;velocity=0;nitro=100;nitroDisplay=100;survivalTime=0;spawn=0;combo=1;comboCount=0;comboTimer=0;missionState.distance=missionState.distance||0;jumpHeight=0;jumpVelocity=0;jumpCooldown=0;jumpTargets=0;player.position.y=0;traffic.forEach(x=>releaseTraffic(x));traffic=[];if(runSys.mode==='daily')enterDaily();else leaveDaily();police.reset();runSys.start();$('results').classList.add('hidden');if(runSys.mode==='pursuit')police.setStartHeat(56);coins.forEach(x=>scene.remove(x));coins=[];playing=true;$('menu').classList.add('hidden');$('garageScreen').classList.add('hidden');document.body.classList.remove('garage-3d');garageStage.setOpen(false)}
 $('start').onclick=start;
 function renderMute(){$('mute').textContent=sirenMuted?'🔇':'🔊';$('mute').title=sirenMuted?'Sound aus':'Sound an'}
 $('mute').onclick=()=>{sirenMuted=!sirenMuted;db.set('soundMuted',sirenMuted);setMuted(sirenMuted);unlockAudio();renderMute()};renderMute();
@@ -1135,17 +1135,23 @@ $('calibrate').onclick=()=>{
 };
 updateControlSettings();
 
+/* NEIGUNG (Android + iOS): Links/Rechts-Kippen hängt von der Bildschirmdrehung ab
+   Hochformat: gamma · Querformat (90°): beta · Querformat (270°): -beta · Kopfüber: -gamma */
+let tiltTarget=0;
+function screenAngle(){const a=screen.orientation?.angle??window.orientation??0;return((a%360)+360)%360}
+function tiltAngle(e){if(e.gamma==null||e.beta==null)return null;const a=screenAngle();return a===90?e.beta:a===270?-e.beta:a===180?-e.gamma:e.gamma}
 function listen(){
   if(gyroListening)return;
   gyroListening=true;
   addEventListener('deviceorientation',e=>{
     if(controlMode!=='tilt')return;
-    if(e.gamma!==null && e.gamma!==undefined){
-      if(gyroBase===null)gyroBase=e.gamma;
-      let g=(e.gamma-gyroBase)/22;
-      steer=Math.abs(g)>.1?THREE.MathUtils.clamp(g,-1,1):0;
-    }
+    const tilt=tiltAngle(e);if(tilt===null)return;
+    if(gyroBase===null)gyroBase=tilt;
+    /* weiche Totzone + stufenlos: 3° Ruhe in der Mitte, volle Lenkung bei 20° */
+    const d=tilt-gyroBase,a=Math.max(0,Math.abs(d)-3)/17;
+    tiltTarget=Math.sign(d)*Math.min(1,a);
   });
+  addEventListener('orientationchange',()=>{gyroBase=null});screen.orientation?.addEventListener?.('change',()=>{gyroBase=null});
 }
 
 function gyro(){
@@ -1181,7 +1187,7 @@ function awardCredits(amount,label){
   db.set('missionState',missionState);
 }
 
-function animate(t){requestAnimationFrame(animate);trackFps(Math.min((t-last)/1000,.25));let dt=Math.min((t-last)/1000,.04);last=t;if(playing){let boostOn=boost&&nitro>0;/* SANFTER START: Reisetempo steigt in den ersten 40 s von 55 % auf 100 %, Nitro von 70 % auf 100 % */warmUp=THREE.MathUtils.smoothstep(survivalTime,0,40);const PH=carPhys(),SF=runSys.speedFactor,brk=braking&&runSys.allowBrake;velocity=THREE.MathUtils.lerp(velocity,brk?Math.max(45,PH.brake):boostOn?PH.boost*(SF??(.7+.3*warmUp))*(calmMode?CALM_SPEED:1):PH.cruise*(SF??(.55+.45*warmUp))*(calmMode?CALM_SPEED:1),dt*(brk?3.8:PH.accel));if(boostOn)nitro=Math.max(0,nitro-PH.nitroDrain*dt);/* Nitro lädt ausschließlich durch Near Misses und erfolgreiche Sprünge auf. */playerLaneX=THREE.MathUtils.clamp(playerLaneX+steer*dt*PH.steer*(calmMode?CALM_STEER:1),-5.6,5.6);player.position.x=curveX(player.position.z)+playerLaneX;jumpCooldown=Math.max(0,jumpCooldown-dt);if(jumpHeight>0||jumpVelocity>0){jumpVelocity-=48*dt;jumpHeight+=jumpVelocity*dt;if(jumpHeight<=0){jumpHeight=0;jumpVelocity=0;jumpTargets=0;sfx.land()}}player.position.y=jumpHeight;player.rotation.z=THREE.MathUtils.lerp(player.rotation.z,-steer*.09,dt*5);shieldT=Math.max(0,shieldT-dt);let move=velocity/3.6*dt;spinVehicleWheels(player,move);survivalTime+=dt;spawn+=dt;coinTimer+=dt;score+=move*.6*runSys.scoreMult*runSys.distScore;
+function animate(t){requestAnimationFrame(animate);trackFps(Math.min((t-last)/1000,.25));let dt=Math.min((t-last)/1000,.04);last=t;if(playing){let boostOn=boost&&nitro>0;/* SANFTER START: Reisetempo steigt in den ersten 40 s von 55 % auf 100 %, Nitro von 70 % auf 100 % */warmUp=THREE.MathUtils.smoothstep(survivalTime,0,40);const PH=carPhys(),SF=runSys.speedFactor,brk=braking&&runSys.allowBrake;velocity=THREE.MathUtils.lerp(velocity,brk?Math.max(45,PH.brake):boostOn?PH.boost*(SF??(.7+.3*warmUp))*(calmMode?CALM_SPEED:1):PH.cruise*(SF??(.55+.45*warmUp))*(calmMode?CALM_SPEED:1),dt*(brk?3.8:PH.accel));if(boostOn)nitro=Math.max(0,nitro-PH.nitroDrain*dt);/* Nitro lädt ausschließlich durch Near Misses und erfolgreiche Sprünge auf. */if(controlMode==='tilt')steer+=(tiltTarget-steer)*Math.min(1,dt*14);/* Neigung geglättet */playerLaneX=THREE.MathUtils.clamp(playerLaneX+steer*dt*PH.steer*(calmMode?CALM_STEER:1),-5.6,5.6);player.position.x=curveX(player.position.z)+playerLaneX;jumpCooldown=Math.max(0,jumpCooldown-dt);if(jumpHeight>0||jumpVelocity>0){jumpVelocity-=48*dt;jumpHeight+=jumpVelocity*dt;if(jumpHeight<=0){jumpHeight=0;jumpVelocity=0;jumpTargets=0;sfx.land()}}player.position.y=jumpHeight;player.rotation.z=THREE.MathUtils.lerp(player.rotation.z,-steer*.09,dt*5);shieldT=Math.max(0,shieldT-dt);let move=velocity/3.6*dt;spinVehicleWheels(player,move);survivalTime+=dt;spawn+=dt;coinTimer+=dt;score+=move*.6*runSys.scoreMult*runSys.distScore;
 missionState.distance+=move;saveMissionT+=dt;if(saveMissionT>2){saveMissionT=0;db.set('missionState',missionState)}
 if(comboTimer>0){comboTimer-=dt;if(comboTimer<=0){comboCount=0;combo=1;}}
 dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.position.x=curveX(o.position.z)+o.userData.offset});roadProps.forEach(o=>{o.position.z+=move;if(o.position.z>28)o.position.z-=665});if(coastEnvironment)scrollCoast(coastEnvironment,move);if(worldEnvironment)scrollWorld(worldEnvironment,move);traffic.forEach((v,i)=>{

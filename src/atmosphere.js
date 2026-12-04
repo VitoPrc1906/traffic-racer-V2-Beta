@@ -23,7 +23,8 @@ export function createAtmosphere({ scene, renderer, sun, hemi, asphalt, camera, 
   scene.add(head, headTarget);
 
   // Regen: Linien in einer Box um die Kamera
-  const N = 2600, pos = new Float32Array(N * 6), seeds = new Float32Array(N * 3);
+  // Handy: halb so viele Regentropfen (werden jedes Bild auf dem Prozessor bewegt)
+  const N = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) ? 1300 : 2600, pos = new Float32Array(N * 6), seeds = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) { seeds[i * 3] = (Math.random() - .5) * 60; seeds[i * 3 + 1] = Math.random() * 26; seeds[i * 3 + 2] = -90 + Math.random() * 110; }
   const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xb8c8da, transparent: true, opacity: .38, depthWrite: false, fog: true }));
