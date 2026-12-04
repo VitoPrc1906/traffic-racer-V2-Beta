@@ -7,6 +7,7 @@ import { createShowroom } from './showroom.js';
 import { physics } from './tuning.js';
 import { sfx, updateEngine, unlockAudio, setMuted, suspendAudio, ENGINE_PROFILES, startMusic, setMusicLevel, setMusicEnabled, setRain, thunder, setCalmAudio } from './sound.js';import './style.css';
 import { initI18n, setLang } from './i18n.js';
+import { buildTrafficLod } from './trafficLod.js';
 initI18n();document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang)));
 /* Spielstand dauerhaft behalten: Browser (v. a. Safari/iOS) darf die Daten sonst irgendwann löschen */
 try{navigator.storage?.persist?.()}catch{}
@@ -110,6 +111,19 @@ for(let z=-638;z<20;z+=4){
   scene.add(group);
   trackEdges.push(group);
 }
+/* LEISTUNG (Handy): gleiche Teile (Leitplanken, Randsteine, Fahrbahnstriche) als InstancedMesh zeichnen:
+   statt ~1.700 einzelner Draw Calls nur noch eine Handvoll. Geometrie, Material und Position jedes Teils bleiben exakt gleich. */
+const _bm=new THREE.Matrix4();
+function srcMatrix(m){m.updateMatrix();if(m.parent&&m.parent!==scene){m.parent.updateMatrix();_bm.multiplyMatrices(m.parent.matrix,m.matrix)}else _bm.copy(m.matrix);return _bm}
+function batchMeshes(meshes,dynamic){
+  const groups=new Map(),out=[];
+  for(const m of meshes){const key=m.geometry.type+JSON.stringify(m.geometry.parameters)+'|'+m.material.uuid;let g=groups.get(key);if(!g)groups.set(key,g={geo:m.geometry,mat:m.material,src:[]});g.src.push(m)}
+  for(const g of groups.values()){const im=new THREE.InstancedMesh(g.geo,g.mat,g.src.length);im.frustumCulled=false;im.castShadow=g.src[0].castShadow;im.receiveShadow=g.src[0].receiveShadow;if(dynamic)im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    g.src.forEach((m,i)=>{im.setMatrixAt(i,srcMatrix(m));m.visible=false});im.userData.src=g.src;scene.add(im);out.push(im)}
+  return out;
+}
+function syncBatches(list){for(const im of list){const s=im.userData.src;for(let i=0;i<s.length;i++)im.setMatrixAt(i,srcMatrix(s[i]));im.instanceMatrix.needsUpdate=true}}
+{const parts=[];trackEdges.forEach(g=>g.children.forEach(m=>parts.push(m)));batchMeshes(parts,false);trackEdges.forEach(g=>scene.remove(g))}/* Leitplanken stehen fest */
 let dashes=[];
 for(let z=-640;z<25;z+=13)for(let offset of [-2.83,2.83]){
   let d=new THREE.Mesh(new THREE.BoxGeometry(.14,.025,5.5),white);
@@ -118,6 +132,7 @@ for(let z=-640;z<25;z+=13)for(let offset of [-2.83,2.83]){
   scene.add(d);
   dashes.push(d);
 }
+const dashBatches=batchMeshes(dashes,true);
 // A more sculpted, low-poly-but-proportioned vehicle mesh with hood, fenders, windows, bumpers, mirrors and lights.
 function makeCar(color=0xe8edf4,type='car'){let g=new THREE.Group(),truck=type==='truck',van=type==='van',w=truck?2.25:1.9,len=truck?6:van?4.2:3.8;
 let body=new THREE.Mesh(new THREE.BoxGeometry(w,truck?1.35:van?1.3:.48,len),mat(color,.27,.48));body.position.y=truck?1.12:van?1:.68;g.add(body);
@@ -175,7 +190,14 @@ let carLoadToken=0;
    und nur Karosserie, Scheiben und Reifen werfen Schatten -> deutlich weniger Zeichenaufrufe. Spielerauto/Garage bleiben voll. */
 const TRAFFIC_HIDE=/^(Seat.*|Skin|Carpet|Speaker|Pedal|Belt.*|Headliner.*|Screen.*|Screens|Wood|Handle_Cup|Damper|Spring|Under|Chassis|Bolt|Steel|Steel_Dark|Mirror|Wiper|Plate_Back|Rubber|Seal)$/i,TRAFFIC_SHADOW=/^(Paint_.*|Glass.*|Tyre|Sidewall|Tread.*|Carbon|Trim|Dark|Arch)$/i;
 function lightenCar(v){v.traverse(o=>{if(!o.isMesh)return;const n=(Array.isArray(o.material)?o.material[0]:o.material)?.name||'';if(TRAFFIC_HIDE.test(n)){o.visible=false;return}o.castShadow=TRAFFIC_SHADOW.test(n);o.receiveShadow=false});return v}
-async function loadTrafficModel(index){return lightenCar(await loadCarModel(index))}
+/* Verkehr + Polizei: einmal pro Modell vereinfachen (src/trafficLod.js), danach nur noch kopieren */
+const trafficLodCache=new Map();
+async function loadTrafficModel(index){
+  if(!trafficLodCache.has(index))trafficLodCache.set(index,loadCarModel(index).then(m=>buildTrafficLod(lightenCar(m))).catch(e=>{trafficLodCache.delete(index);throw e}));
+  const c=(await trafficLodCache.get(index)).clone(true);
+  c.rotation.set(0,Math.PI,0);c.userData.rollingWheels=[];c.traverse(o=>{if(/^Wheel_(FL|FR|RL|RR)$/i.test(o.name))c.userData.rollingWheels.push(o)});
+  return c;
+}
 async function loadCarModel(index){
   if(!carModelCache.has(index)){
     const path=import.meta.env.BASE_URL+'models/cars/'+cars[index][4];
@@ -251,7 +273,7 @@ async function setPlayerCar(index){
 setPlayerCar(chosen);
 let roadProps=[];
 const curbRed=mat(0xd52b32,.72);
-const curbWhite=mat(0xf1f1e9,.72);
+const curbWhite=mat(0xf1f1e9,.72),CURB_GEO=new THREE.BoxGeometry(.42,.055,2.5);let curbBatches=[];
 
 for(let z=-640;z<20;z+=5){
   const group=new THREE.Group();
@@ -735,20 +757,22 @@ function applyMap(index){
   atmo.reapply(index);
 
   // Straßenrand auf jeder Map
+  const curbBlocks=[];
   for(let z=-640;z<20;z+=5){
     const group=new THREE.Group();
     for(const side of [-1,1]){
       const block=new THREE.Mesh(
-        new THREE.BoxGeometry(.42,.055,2.5),
+        CURB_GEO,
         (Math.floor((z+640)/5)%2===0)?curbRed:curbWhite
       );
       block.position.set(side*8.05,.055,0);
-      group.add(block);
+      group.add(block);curbBlocks.push(block);
     }
     group.position.z=z;
     scene.add(group);
     roadProps.push(group);
   }
+  curbBatches.forEach(b=>scene.remove(b));curbBatches=batchMeshes(curbBlocks,true);/* Randsteine: 2 statt 264 Draw Calls */
 
   if(index===0){
     loadCoastEnvironment(coastLoadToken);
@@ -1203,7 +1227,7 @@ function awardCredits(amount,label){
 function animate(t){requestAnimationFrame(animate);trackFps(Math.min((t-last)/1000,.25));let dt=Math.min((t-last)/1000,.04);last=t;if(playing){let boostOn=boost&&nitro>0;/* SANFTER START: Reisetempo steigt in den ersten 40 s von 55 % auf 100 %, Nitro von 70 % auf 100 % */warmUp=THREE.MathUtils.smoothstep(survivalTime,0,40);const PH=carPhys(),SF=runSys.speedFactor,brk=braking&&runSys.allowBrake;velocity=THREE.MathUtils.lerp(velocity,brk?Math.max(45,PH.brake):boostOn?PH.boost*(SF??(.7+.3*warmUp))*(calmMode?CALM_SPEED:1):PH.cruise*(SF??(.55+.45*warmUp))*(calmMode?CALM_SPEED:1),dt*(brk?3.8:PH.accel));if(boostOn)nitro=Math.max(0,nitro-PH.nitroDrain*dt);/* Nitro lädt ausschließlich durch Near Misses und erfolgreiche Sprünge auf. */if(controlMode==='tilt')steer+=(tiltTarget-steer)*Math.min(1,dt*14);/* Neigung geglättet */playerLaneX=THREE.MathUtils.clamp(playerLaneX+steer*dt*PH.steer*(calmMode?CALM_STEER:1),-5.6,5.6);player.position.x=curveX(player.position.z)+playerLaneX;jumpCooldown=Math.max(0,jumpCooldown-dt);if(jumpHeight>0||jumpVelocity>0){jumpVelocity-=48*dt;jumpHeight+=jumpVelocity*dt;if(jumpHeight<=0){jumpHeight=0;jumpVelocity=0;jumpTargets=0;sfx.land()}}player.position.y=jumpHeight;player.rotation.z=THREE.MathUtils.lerp(player.rotation.z,-steer*.09,dt*5);shieldT=Math.max(0,shieldT-dt);let move=velocity/3.6*dt;spinVehicleWheels(player,move);survivalTime+=dt;spawn+=dt;coinTimer+=dt;score+=move*.6*runSys.scoreMult*runSys.distScore;
 missionState.distance+=move;saveMissionT+=dt;if(saveMissionT>2){saveMissionT=0;db.set('missionState',missionState)}
 if(comboTimer>0){comboTimer-=dt;if(comboTimer<=0){comboCount=0;combo=1;}}
-dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.position.x=curveX(o.position.z)+o.userData.offset});roadProps.forEach(o=>{o.position.z+=move;if(o.position.z>28)o.position.z-=665});if(coastEnvironment)scrollCoast(coastEnvironment,move);if(worldEnvironment)scrollWorld(worldEnvironment,move);traffic.forEach((v,i)=>{
+dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.position.x=curveX(o.position.z)+o.userData.offset});roadProps.forEach(o=>{o.position.z+=move;if(o.position.z>28)o.position.z-=665});syncBatches(dashBatches);syncBatches(curbBatches);if(coastEnvironment)scrollCoast(coastEnvironment,move);if(worldEnvironment)scrollWorld(worldEnvironment,move);traffic.forEach((v,i)=>{
   spinVehicleWheels(v,Math.abs(v.userData.v/3.6)*dt);
   v.userData.aiTimer-=dt;
   if(v.userData.aiTimer<=0){
