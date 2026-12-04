@@ -12,7 +12,8 @@ on:
 
 jobs:
   ios:
-    runs-on: macos-26
+    # macos-15 hat Xcode 26 mit an Bord und meist freie Plätze (macos-26 war überlastet)
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +22,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Neuestes Xcode 26 auswählen (Apple verlangt das iOS-26-SDK)
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "Nutze $X"; sudo xcode-select -s "$X"; xcodebuild -version
 
       - name: Spiel für die App bauen
         run: |
