@@ -5,7 +5,7 @@ import { PAINTS, RIMS, applyCarStyle, createGarageStage } from './garageStyle.js
 import { createAtmosphere, WEATHERS } from './atmosphere.js';
 import { createShowroom } from './showroom.js';
 import { physics } from './tuning.js';
-import { sfx, updateEngine, unlockAudio, setMuted, suspendAudio, ENGINE_PROFILES, startMusic, setMusicLevel, setMusicEnabled, setRain, thunder, setCalmAudio } from './sound.js';import './style.css';
+import { sfx, updateEngine, unlockAudio, setMuted, suspendAudio, ENGINE_PROFILES, startMusic, setMusicLevel, setMusicEnabled, setRain, thunder, setCalmAudio } from './sound.js';import './fonts.css';import './style.css';
 import { initI18n, setLang } from './i18n.js';
 import { buildTrafficLod } from './trafficLod.js';
 initI18n();document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.lang)));

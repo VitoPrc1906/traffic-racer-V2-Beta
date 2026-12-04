@@ -1,6 +1,8 @@
 {
-  "appId": "com.trafficracer.game",
-  "appName": "Traffic Racer",
+  "appId": "io.github.vitoprc1906.neoncoastracer",
+  "appName": "Neon Coast Racer",
   "webDir": "dist",
-  "bundledWebRuntime": false
+  "android": {
+    "backgroundColor": "#080d13"
+  }
 }

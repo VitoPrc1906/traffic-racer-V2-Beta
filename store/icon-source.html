@@ -1,0 +1,28 @@
+<!doctype html><html><head><style>html,body{margin:0;background:transparent}svg{display:block}</style></head><body>
+<svg id="s" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b0f2a"/><stop offset=".45" stop-color="#3a1a5c"/><stop offset=".62" stop-color="#ff4f8b"/><stop offset=".7" stop-color="#ffb347"/></linearGradient>
+<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe66b"/><stop offset="1" stop-color="#ff5a7a"/></linearGradient>
+<linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1bd6e8"/><stop offset="1" stop-color="#06263f"/></linearGradient>
+<linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1d2e"/><stop offset="1" stop-color="#07080f"/></linearGradient>
+<clipPath id="sunclip"><rect x="0" y="0" width="1024" height="640"/></clipPath><clipPath id="disc"><circle cx="512" cy="610" r="210"/></clipPath>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="1024" height="1024" fill="url(#sky)"/>
+<g clip-path="url(#sunclip)"><circle cx="512" cy="610" r="210" fill="url(#sun)"/>
+<g fill="#3a1a5c" opacity=".55" clip-path="url(#disc)"><rect x="280" y="520" width="470" height="12"/><rect x="280" y="556" width="470" height="16"/><rect x="280" y="594" width="470" height="22"/></g></g>
+<path d="M0 640 L420 600 L330 640 Z" fill="#2a1446"/>
+<path d="M0 640 L0 560 L160 520 L300 590 L420 600 Z" fill="#1c0f33"/>
+<rect x="0" y="640" width="1024" height="384" fill="url(#sea)"/>
+<path d="M440 640 L584 640 L1024 1024 L0 1024 Z" fill="url(#road)"/>
+<path d="M440 640 L0 1024" stroke="#ff3fa4" stroke-width="16" filter="url(#glow)"/>
+<path d="M584 640 L1024 1024" stroke="#29f0ff" stroke-width="16" filter="url(#glow)"/>
+<g fill="#ffffff" opacity=".9"><path d="M508 660 L516 660 L520 700 L504 700 Z"/><path d="M502 730 L522 730 L528 800 L496 800 Z"/><path d="M492 850 L532 850 L542 960 L482 960 Z"/></g>
+<rect x="0" y="636" width="1024" height="8" fill="#ffe0f0" opacity=".7"/>
+</svg>
+<script>
+const p=new URLSearchParams(location.search),mode=p.get('m')||'full',size=+(p.get('px')||1024),s=document.getElementById('s');
+s.setAttribute('width',size);s.setAttribute('height',size);
+if(mode==='round'){document.body.innerHTML='<div style="width:'+size+'px;height:'+size+'px;border-radius:50%;overflow:hidden">'+document.body.innerHTML.split('<script')[0]+'</div>'}
+if(mode==='fg'){/* Adaptive-Icon-Vordergrund: Motiv auf 66 % verkleinert, Rest transparent */s.setAttribute('viewBox','-264 -264 1552 1552');document.body.style.background='transparent'}
+</script></body></html>
