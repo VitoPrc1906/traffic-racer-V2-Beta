@@ -546,3 +546,9 @@ body.ctl-tilt .controls{justify-content:space-between!important}
 .touch-device .screen section,.touch-device .feature-panel{background-color:#07101bf4}
 .touch-device #mapScreen{background:#02060bf6}
 .touch-device .sr-info,.touch-device .sr-panel{background-color:#07101bf2}
+/* Garage: eigener Knopf zum Auswählen/Fahren */
+.sr-drive{width:100%;margin-top:8px;padding:13px;border:0;border-radius:8px;background:linear-gradient(100deg,#2fd17a,#14b86a);color:#04140b;font:900 12px Inter;letter-spacing:1px;cursor:pointer}
+.sr-drive.chosen{background:#1b2a22;color:#8ff0b8;border:1px solid #2fd17a}
+.sr-drive.hidden{display:none}
+.showroom.driving .sr-drive{opacity:.4;pointer-events:none}
+@media (max-height:520px){.sr-drive{padding:8px!important;font-size:11px!important;margin-top:5px}}

@@ -6,6 +6,8 @@ import { createAtmosphere, WEATHERS } from './atmosphere.js';
 import { createShowroom } from './showroom.js';
 import { physics } from './tuning.js';
 import { sfx, updateEngine, unlockAudio, setMuted, suspendAudio, ENGINE_PROFILES, startMusic, setMusicLevel, setMusicEnabled, setRain, thunder } from './sound.js';import './style.css';
+/* Spielstand dauerhaft behalten: Browser (v. a. Safari/iOS) darf die Daten sonst irgendwann löschen */
+try{navigator.storage?.persist?.()}catch{}
 const $=id=>document.getElementById(id),db={get(k,d){try{return JSON.parse(localStorage.getItem('trv_'+k))??d}catch{return d}},set(k,v){localStorage.setItem('trv_'+k,JSON.stringify(v))}};
 const cars=[
 ['HYPERCAR',0xe8edf4,0,1.55,'hypercar.glb'],

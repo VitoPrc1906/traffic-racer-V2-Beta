@@ -227,7 +227,7 @@ export function createShowroom(o) {
     <div class="sr-top"><button class="sr-back">← ZURÜCK</button><div class="sr-title"><small></small><b></b></div><div class="sr-credits"><small>CREDITS</small><b></b></div></div>
     <div class="sr-bottom">
       <button class="sr-prev">◀</button>
-      <div class="sr-info"><small class="sr-idx"></small><h2 class="sr-name"></h2><div class="sr-stats"></div><button class="sr-action"></button></div>
+      <div class="sr-info"><small class="sr-idx"></small><h2 class="sr-name"></h2><div class="sr-stats"></div><button class="sr-action"></button><button class="sr-drive hidden"></button></div>
       <button class="sr-next">▶</button>
     </div>
     <div class="sr-panel">
@@ -262,6 +262,13 @@ export function createShowroom(o) {
       else o.message('Nicht genug Credits');
     } else if (o.isOwned(view) && stage === 'select') { if (o.chosen() !== view) { o.choose(view); o.message(cars[view][0] + ' AUSGEWÄHLT'); } enterTune(); return; }
     refresh(false);
+  };
+  // Eigener Knopf: Auto auswählen und direkt zurück zum Start (ohne Umweg übers Tuning)
+  $('.sr-drive').onclick = () => {
+    if (stage !== 'select' || !o.isOwned(view)) return;
+    if (o.chosen() !== view) o.choose(view);
+    o.message(cars[view][0] + ' AUSGEWÄHLT – BEREIT ZUM RENNEN');
+    if (confirmLeave()) o.onClose?.();
   };
   $('.sr-discard').onclick = () => { draft = clone(saved); lvDraft = Object.assign({}, lvSaved); previewStyle(); refresh(false); o.message('Änderungen verworfen'); };
   $('.sr-commit').onclick = () => commit();
@@ -383,8 +390,12 @@ export function createShowroom(o) {
     updateStats();
     const act = $('.sr-action');
     if (mode === 'shop') { act.textContent = owned ? 'IN DER GARAGE ANSEHEN →' : `KAUFEN · ${fmt(c[2])} CR`; act.disabled = false; act.classList.toggle('buy', !owned); }
-    else if (stage === 'select') { act.textContent = isChosen ? '🔧 ZUM TUNING' : 'AUSWÄHLEN & TUNEN'; act.disabled = false; act.classList.remove('buy'); }
+    else if (stage === 'select') { act.textContent = '🔧 TUNEN'; act.disabled = false; act.classList.remove('buy'); }
     else { act.textContent = '✓ DEIN RENNAUTO'; act.disabled = true; act.classList.remove('buy'); }
+    const drv = $('.sr-drive');
+    drv.classList.toggle('hidden', !(owned && stage === 'select'));
+    drv.classList.toggle('chosen', isChosen);
+    drv.textContent = isChosen ? '✓ AUSGEWÄHLT · ZURÜCK ZUM START' : '🏁 DIESES AUTO FAHREN';
     $('.sr-tabs').innerHTML = mode === 'shop' ? '' : TABS.map(([k, n]) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${n}</button>`).join('');
     $('.sr-tabs').classList.toggle('hidden', mode === 'shop');
     const scroll = content.scrollTop;
