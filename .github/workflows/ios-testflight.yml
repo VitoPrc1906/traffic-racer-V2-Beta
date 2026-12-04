@@ -12,8 +12,8 @@ on:
 
 jobs:
   ios:
-    # macos-15 hat Xcode 26 mit an Bord und meist freie Plätze (macos-26 war überlastet)
-    runs-on: macos-15
+    # macos-15-intel: Xcode 26 an Bord; die arm64-Macs (macos-15/26) bekamen keinen Platz
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
