@@ -1,4 +1,4 @@
-import * as THREE from 'three';import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';import { buildAmalfiCoast, scrollCoast } from './coastEnvironment.js';import { scrollWorld, disposeWorld } from './worldKit.js';import { buildGreenHighway, GREEN_HORIZON } from './worlds/greenHighway.js';import { buildSnowMountains, SNOW_HORIZON } from './worlds/snowMountains.js';import { buildDesertRun, DESERT_HORIZON } from './worlds/desertRun.js';import { buildNeonCity, NEON_HORIZON } from './worlds/neonCity.js';import { attachNitroFlames, updateNitroFlames } from './nitroFlames.js';
+import * as THREE from 'three';import { attachCarLights, updateCarLights } from './carLights.js';import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';import { buildAmalfiCoast, scrollCoast } from './coastEnvironment.js';import { scrollWorld, disposeWorld } from './worldKit.js';import { buildGreenHighway, GREEN_HORIZON } from './worlds/greenHighway.js';import { buildSnowMountains, SNOW_HORIZON } from './worlds/snowMountains.js';import { buildDesertRun, DESERT_HORIZON } from './worlds/desertRun.js';import { buildNeonCity, NEON_HORIZON } from './worlds/neonCity.js';import { attachNitroFlames, updateNitroFlames } from './nitroFlames.js';
 import { createPoliceSystem } from './police.js';
 import { createRunSystem } from './runSystem.js';
 import { PAINTS, RIMS, applyCarStyle, createGarageStage } from './garageStyle.js';
@@ -130,7 +130,7 @@ let playerLaneX=0;
 let player=makeCar(cars[chosen][1]);
 player.position.set(curveX(5)+playerLaneX,0,5);
 scene.add(player);
-attachNitroFlames(player);applyCarStyle(player,(db.get('carStyle',{})||{})[chosen]||{});
+attachNitroFlames(player);attachCarLights(player);applyCarStyle(player,(db.get('carStyle',{})||{})[chosen]||{});
 
 
 const coastLoader=new GLTFLoader();
@@ -231,7 +231,7 @@ async function setPlayerCar(index){
     const oldPlayer=player;
     scene.add(replacement);
     player=replacement;
-    attachNitroFlames(player);applyCarStyle(player,(db.get('carStyle',{})||{})[chosen]||{});
+    attachNitroFlames(player);attachCarLights(player);applyCarStyle(player,(db.get('carStyle',{})||{})[chosen]||{});
     scene.remove(oldPlayer);
     console.log('Fahrzeug geladen:',cars[index][0]);
   }catch(error){
@@ -871,7 +871,7 @@ const garageStage=createGarageStage(scene);
 const runSys=createRunSystem({db,award:(a,l)=>awardCredits(a,l),message,sfx,addScore:n=>{score+=n},carNames:cars.map(c=>c[0])});
 function endRun(title,text){if(/BUSTED/.test(title))sfx.busted();else if(/TIME/.test(title))sfx.escaped();else sfx.crash();score=runSys.finalScore(score);/* Sprint: Punkte aus der Zielzeit */const res=runSys.finish(score,title);if(res){$('results').innerHTML=res;$('results').classList.remove('hidden');}playing=false;best=Math.max(best,Math.floor(score));db.set('best',best);$('best').textContent=best;$('menu').classList.remove('hidden');$('menu').querySelector('h1').innerHTML=title;$('menu').querySelector('p').textContent=text+' · Score: '+Math.floor(score);$('start').textContent='NOCHMAL FAHREN';leaveDaily();}
 /* VERKEHR-POOL: entfernte Autos werden wiederverwendet statt jedes Mal neu kopiert */
-const trafficPool=new Map(),TRAFFIC_KEYS=['lane','targetLane','behavior','aiTimer','v','overtaken','nearMiss','jumped','queued','laneChanger','twoWay'];
+const trafficPool=new Map(),TRAFFIC_KEYS=['lane','targetLane','behavior','aiTimer','v','overtaken','nearMiss','jumped','queued','laneChanger','twoWay','pendingLane','signalT','brakeT'];
 function releaseTraffic(v){scene.remove(v);const i=v.userData.modelIndex;if(i===undefined)return;let p=trafficPool.get(i);if(!p)trafficPool.set(i,p=[]);if(p.length<4)p.push(v)}
 /* VERKEHRSFARBEN: helle, gut sichtbare Lacke statt der Originalfarben (kein Schwarz/Dunkel mehr, das man nicht sieht) */
 const TRAFFIC_COLORS=[0xf4f4f2,0xc9ced6,0xd8232a,0xffc21a,0xff7a1a,0x3fa9ff,0x2fbf71,0xff5fa8,0x22d3e6,0x9b8cff,0xe8dcc0,0x8fe03a];
@@ -887,7 +887,7 @@ function paintTraffic(v){const c=TRAFFIC_COLORS[Math.floor(Math.random()*TRAFFIC
     const next=o.userData.origMats.map(m=>{if(!m||m.name!==main)return m;const k=m.uuid+'|'+c;let n=trafficPaintCache.get(k);
       if(!n){n=m.clone();n.color.setHex(c);if(n.metalness!==undefined)n.metalness=Math.min(n.metalness,.55);if(n.roughness!==undefined)n.roughness=Math.max(n.roughness,.25);trafficPaintCache.set(k,n)}ch=true;return n});
     if(ch)o.material=arr?next:next[0]})}
-async function getTrafficCar(i){const p=trafficPool.get(i);let v=p&&p.pop();if(!v){v=await loadTrafficModel(i);v.userData.modelIndex=i;v.userData.baseScale=v.scale.x;v.userData.baseRotY=v.rotation.y}
+async function getTrafficCar(i){const p=trafficPool.get(i);let v=p&&p.pop();if(!v){v=await loadTrafficModel(i);v.userData.modelIndex=i;v.userData.baseScale=v.scale.x;v.userData.baseRotY=v.rotation.y;attachCarLights(v)}if(v.userData.carLights)v.userData.carLights.userData.blinkDir=null;
   paintTraffic(v);v.scale.setScalar(v.userData.baseScale);v.rotation.set(0,v.userData.baseRotY,0);v.position.y=0;v.visible=true;TRAFFIC_KEYS.forEach(k=>delete v.userData[k]);return v}
 /* VORLADEN: alle Automodelle im Hintergrund laden, Texturen hochladen und Shader übersetzen -> kein Hänger, wenn ein Autotyp zum ersten Mal auftaucht */
 const warmedModels=new Set(),nextFrame=()=>new Promise(r=>requestAnimationFrame(()=>r())),pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -1189,13 +1189,17 @@ dashes.forEach(o=>{o.position.z+=move;if(o.position.z>18)o.position.z-=665;o.pos
       const choices=[-4.8,0,4.8].filter(l=>l!==v.userData.lane&&!(v.userData.twoWay&&l<0));/* bei Gegenverkehr nie in die Gegenspur */
       const candidate=choices[Math.floor(Math.random()*choices.length)];
       const blocked=traffic.some(other=>other!==v&&Math.abs(other.position.z-v.position.z)<17&&Math.abs(other.userData.lane-candidate)<.5);
-      if(!blocked)v.userData.targetLane=candidate;
+      if(!blocked){v.userData.pendingLane=candidate;v.userData.signalT=.9;}/* erst blinken, dann wechseln */
     }
   }
+  if(v.userData.pendingLane!==undefined){v.userData.signalT-=dt;if(v.userData.signalT<=0){v.userData.targetLane=v.userData.pendingLane;delete v.userData.pendingLane}}
+  const vBefore=v.userData.v;
   v.userData.lane=THREE.MathUtils.lerp(v.userData.lane,v.userData.targetLane,dt*(v.userData.behavior==='oncoming'?1.0:.48));
   /* nicht durch das vordere Auto in derselben Spur fahren: Tempo anpassen */
   if(v.userData.behavior!=='oncoming'){const ahead=traffic.find(o=>o!==v&&o.userData.behavior!=='oncoming'&&o.position.z<v.position.z&&v.position.z-o.position.z<13&&Math.abs(o.userData.lane-v.userData.lane)<1.6);if(ahead&&ahead.userData.v<v.userData.v)v.userData.v=ahead.userData.v;}
   else{const ahead=traffic.find(o=>o!==v&&o.userData.behavior==='oncoming'&&o.position.z>v.position.z&&o.position.z-v.position.z<13&&Math.abs(o.userData.lane-v.userData.lane)<1.6);if(ahead&&ahead.userData.v>v.userData.v)v.userData.v=ahead.userData.v;}/* Gegenverkehr: nicht auffahren */
+  if(v.userData.v<vBefore-.01)v.userData.brakeT=.9;v.userData.brakeT=Math.max(0,(v.userData.brakeT||0)-dt);
+  {const goal=v.userData.pendingLane??v.userData.targetLane,dl=goal-v.userData.lane;updateCarLights(v,{lights:atmo.lightsOn,brake:v.userData.brakeT>0?1:0,blink:Math.abs(dl)>.35?Math.sign(dl):0,time:t/1000})}
   v.position.z+=(velocity/3.6-v.userData.v/3.6)*dt*TRAFFIC_K;
   v.position.x=curveX(v.position.z)+v.userData.lane;
 if(v.position.z>player.position.z+3&&!v.userData.overtaken&&velocity>v.userData.v){
@@ -1212,7 +1216,7 @@ if(lateralGap>=2.3&&lateralGap<3.8&&longitudinalGap<3.0&&!v.userData.nearMiss){
   chargeNitro(12);
   awardCredits(150,'NEAR MISS +150');
 }
-if(lateralGap<2.3&&longitudinalGap<3.0){if(jumpHeight>1.65&&!v.userData.jumped&&jumpTargets<1){v.userData.jumped=true;jumpTargets++;chargeNitro(22);awardCredits(300,'AIR PASS +300');continue;}if(jumpHeight>1.65&&v.userData.jumped)continue;endRun('RACE<br><em>OVER.</em>','Unfall');break}}$('score').textContent=Math.floor(score);$('speed').textContent=Math.floor(velocity);nitroDisplay=THREE.MathUtils.lerp(nitroDisplay,nitro,1-Math.exp(-4.5*dt));if(Math.abs(nitroDisplay-nitro)<.08)nitroDisplay=nitro;$('nitrobar').style.width=nitroDisplay+'%'}if(!playing){player.rotation.y=Math.sin(t*.00042)*.075;}if(!garageStage.update(dt,camera,player)){/* Verfolgungs-Kamera: bei Polizei in der Nähe höher, weiter zurück, steiler und weiter (zeigt die Cops hinter dem Auto). Ohne Polizei exakt die alte Kamera. *//* HOCHFORMAT (Handy): Kamera weiter zurück/höher + weiteres Sichtfeld, damit alle Spuren sichtbar sind; dort zeigt sie die Cops schon ohne Verfolgungs-Zoom */const camP=THREE.MathUtils.clamp((1.05-camera.aspect)/.6,0,1),camF=police.cameraFocus,camE=camF*camF*(3-2*camF)*(1-camP);camera.fov=THREE.MathUtils.lerp(camera.fov,(playing&&boost&&nitro>0?67:58)+camE*6+camP*15,dt*2.8);camera.updateProjectionMatrix();camera.position.x=THREE.MathUtils.lerp(camera.position.x,curveX(5)+playerLaneX*.25*(1-camP*.6),dt*2.5);camera.position.y=8.4+camP*4.4+camE*4.1;camera.position.z=18+camP*10.5+camE*5;camera.lookAt(curveX(-17)+playerLaneX*.16*(1-camP*.6),1.15-camE*1.15,-17+camE*11);}updateNitroFlames(player,playing&&boost&&nitro>0,dt,t/1000);setMusicLevel(!playing?0:police.stars>=3?2:1);atmo.update(dt,{move:playing?velocity/3.6*dt:0,player,cars:[player,...traffic,...police._debug.cops,...police._debug.blocks.flatMap(b=>b.cars)],time:t/1000});updateEngine({speed:velocity,topSpeed:carPhys().boost,boost:playing&&boost&&nitro>0,running:playing,electric:chosen===5,profile:ENGINE_PROFILES[chosen],profileKey:'car'+chosen});{if(playing){const rr=runSys.tick(dt,{velocity,topSpeed:carPhys().cruise,braking,stars:police.stars,score});if(rr)endRun(rr.end.title,rr.end.text);}const pr=police.update(dt,{camera,playing,velocity,boostOn:playing&&boost&&nitro>0,playerLaneX,jumpHeight,traffic,cruise:carPhys().cruise*(runSys.speedFactor??(.55+.45*warmUp)),time:t/1000});if(pr)endRun(pr.title,pr.text);}if(showroom.open)showroom.render(dt);else{/* MENÜ (Handy): Hintergrund-Szene seltener zeichnen -> Menü reagiert flüssiger; im Rennen immer jedes Bild */
+if(lateralGap<2.3&&longitudinalGap<3.0){if(jumpHeight>1.65&&!v.userData.jumped&&jumpTargets<1){v.userData.jumped=true;jumpTargets++;chargeNitro(22);awardCredits(300,'AIR PASS +300');continue;}if(jumpHeight>1.65&&v.userData.jumped)continue;endRun('RACE<br><em>OVER.</em>','Unfall');break}}$('score').textContent=Math.floor(score);$('speed').textContent=Math.floor(velocity);nitroDisplay=THREE.MathUtils.lerp(nitroDisplay,nitro,1-Math.exp(-4.5*dt));if(Math.abs(nitroDisplay-nitro)<.08)nitroDisplay=nitro;$('nitrobar').style.width=nitroDisplay+'%'}if(!playing){player.rotation.y=Math.sin(t*.00042)*.075;}if(!garageStage.update(dt,camera,player)){/* Verfolgungs-Kamera: bei Polizei in der Nähe höher, weiter zurück, steiler und weiter (zeigt die Cops hinter dem Auto). Ohne Polizei exakt die alte Kamera. *//* HOCHFORMAT (Handy): Kamera weiter zurück/höher + weiteres Sichtfeld, damit alle Spuren sichtbar sind; dort zeigt sie die Cops schon ohne Verfolgungs-Zoom */const camP=THREE.MathUtils.clamp((1.05-camera.aspect)/.6,0,1),camF=police.cameraFocus,camE=camF*camF*(3-2*camF)*(1-camP);camera.fov=THREE.MathUtils.lerp(camera.fov,(playing&&boost&&nitro>0?67:58)+camE*6+camP*15,dt*2.8);camera.updateProjectionMatrix();camera.position.x=THREE.MathUtils.lerp(camera.position.x,curveX(5)+playerLaneX*.25*(1-camP*.6),dt*2.5);camera.position.y=8.4+camP*4.4+camE*4.1;camera.position.z=18+camP*10.5+camE*5;camera.lookAt(curveX(-17)+playerLaneX*.16*(1-camP*.6),1.15-camE*1.15,-17+camE*11);}updateNitroFlames(player,playing&&boost&&nitro>0,dt,t/1000);updateCarLights(player,{lights:atmo.lightsOn,brake:playing&&braking&&runSys.allowBrake?1:0,blink:0,time:t/1000});setMusicLevel(!playing?0:police.stars>=3?2:1);atmo.update(dt,{move:playing?velocity/3.6*dt:0,player,cars:[player,...traffic,...police._debug.cops,...police._debug.blocks.flatMap(b=>b.cars)],time:t/1000});updateEngine({speed:velocity,topSpeed:carPhys().boost,boost:playing&&boost&&nitro>0,running:playing,electric:chosen===5,profile:ENGINE_PROFILES[chosen],profileKey:'car'+chosen});{if(playing){const rr=runSys.tick(dt,{velocity,topSpeed:carPhys().cruise,braking,stars:police.stars,score});if(rr)endRun(rr.end.title,rr.end.text);}const pr=police.update(dt,{camera,playing,velocity,boostOn:playing&&boost&&nitro>0,playerLaneX,jumpHeight,traffic,cruise:carPhys().cruise*(runSys.speedFactor??(.55+.45*warmUp)),time:t/1000});if(pr)endRun(pr.title,pr.text);}if(showroom.open)showroom.render(dt);else{/* MENÜ (Handy): Hintergrund-Szene seltener zeichnen -> Menü reagiert flüssiger; im Rennen immer jedes Bild */
   let skip=0;if(!playing&&TOUCH_DEVICE&&!document.body.classList.contains('garage-3d')){if(++menuCheck>=15){menuCheck=0;menuCovered=!!document.querySelector('.screen:not(.hidden):not(#menu)')}skip=menuCovered?6:2}
   if(!skip||(++menuFrame%skip)===0)renderer.render(scene,camera)}}
 let menuFrame=0,menuCheck=99,menuCovered=false;

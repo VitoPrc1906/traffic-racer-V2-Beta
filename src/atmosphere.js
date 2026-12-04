@@ -28,7 +28,26 @@ export function createAtmosphere({ scene, renderer, sun, hemi, asphalt, camera, 
   const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xb8c8da, transparent: true, opacity: .38, depthWrite: false, fog: true }));
   rain.frustumCulled = false; rain.visible = false; scene.add(rain);
-  let flash = 0, nextFlash = 8, thunderAt = -1;
+  let flash = 0, nextFlash = 8, thunderAt = -1, calm = false, skyScan = 0;
+  // HIMMEL: Shader-Himmel der Welten (uTop/uMid/uHorizon) je nach Wetter abdunkeln
+  const skyMats = new Set();
+  function findSky() { scene.traverse(o => { const u = o.material?.uniforms; if (u?.uTop && u?.uHorizon && !skyMats.has(o.material)) { const m = o.material; m.userData.skyBase = {}; for (const k of ['uTop', 'uMid', 'uHorizon', 'uSun', 'uGlow']) if (u[k]?.value?.isColor) m.userData.skyBase[k] = u[k].value.clone(); skyMats.add(m); } }); }
+  const SKY = {
+    night: { uTop: 0x03050c, uMid: 0x080d1c, uHorizon: 0x1b2236, uSun: 0x9aa6c8, uGlow: 0x1a2440, k: .9 },
+    storm: { uTop: 0x0a0d13, uMid: 0x141a24, uHorizon: 0x262d38, uSun: 0x303844, uGlow: 0x151a22, k: .95 },
+    rain:  { uTop: 0x6c7682, uMid: 0x8a939e, uHorizon: 0xa7aeb6, uSun: 0xb9c0c8, uGlow: 0x8a929c, k: .75 }
+  };
+  function shadeSky(lightning = 0) {
+    const w = WEATHERS[weather], t = mapIndex === NEON_MAP ? null : w.storm ? SKY.storm : w.night ? SKY.night : w.rain ? SKY.rain : null;
+    for (const m of skyMats) {
+      const b = m.userData.skyBase;
+      for (const k in b) {
+        const c = m.uniforms[k].value.copy(b[k]);
+        if (t) c.lerp(new THREE.Color(t[k]), t.k);
+        if (lightning) c.lerp(new THREE.Color(0xc9d4ff), lightning * .55);
+      }
+    }
+  }
 
   const lightsOn = () => { const w = WEATHERS[weather]; return w.night || w.rain || mapIndex === NEON_MAP; };
   function captureBase() {
@@ -47,7 +66,7 @@ export function createAtmosphere({ scene, renderer, sun, hemi, asphalt, camera, 
     let exposure = base.exposure, sunI = base.sunI, hemiI = base.hemiI, near = base.near, far = base.far;
     if (night) {
       fog.multiplyScalar(.08).lerp(new THREE.Color(0x060a14), .7); bg?.copy(fog);
-      exposure *= .55; sunI *= .12; hemiI *= .22;
+      exposure *= .72; sunI *= .2; hemiI *= .42;   /* heller als früher: Autos und Straße bleiben erkennbar */
       sun.color.setHex(0x9fb6ff);
     } else sun.color.copy(base.sunC);
     if (rainy) {
@@ -55,13 +74,14 @@ export function createAtmosphere({ scene, renderer, sun, hemi, asphalt, camera, 
       fog.lerp(grey, .65); bg?.lerp(grey, .65);
       near = Math.min(near, 60); far = Math.min(far, 400);
       sunI *= .45; hemiI *= .8;
-      asphalt.color.copy(base.road).multiplyScalar(.6); asphalt.roughness = .32; asphalt.metalness = .25;
+      asphalt.color.copy(base.road).multiplyScalar(.8); asphalt.roughness = .45; asphalt.metalness = .12;   /* nass, aber nicht schwarz */
     } else { asphalt.color.copy(base.road); asphalt.roughness = base.roadR; asphalt.metalness = base.roadM; }
     scene.fog.color.copy(fog); scene.fog.near = near; scene.fog.far = far;
     if (bg) scene.background = bg;
     renderer.toneMappingExposure = exposure; sun.intensity = sunI; hemi.intensity = hemiI;
-    base.cur = { hemiI, bg: bg?.clone() };
+    base.cur = { hemiI, sunI, bg: bg?.clone() };
     rain.visible = rainy;
+    findSky(); shadeSky();
     head.intensity = night || mapIndex === NEON_MAP ? 160 : rainy ? 45 : 0;
     sound?.setRain?.(rainy ? (w.storm ? 1 : .7) : 0);
     // Autolichter: bei Nacht/Regen alle LED- und Rücklicht-Materialien leuchten lassen
@@ -86,11 +106,14 @@ export function createAtmosphere({ scene, renderer, sun, hemi, asphalt, camera, 
 
   return {
     get weather() { return weather; },
+    get lightsOn() { return lightsOn(); },
+    setCalm(b) { calm = !!b; },
     setWeather(w) { if (!WEATHERS[w]) return; weather = w; objectsRelit(); apply(); },
     reapply(index) { mapIndex = index; objectsRelit(); captureBase(); apply(); },
     update(dt, { move, player, cars, time }) {
       const w = WEATHERS[weather];
       lightCars(cars);
+      if (--skyScan <= 0) { skyScan = 45; const n = skyMats.size; findSky(); if (skyMats.size !== n) shadeSky(); }   // Welten laden nach
       // Scheinwerfer folgen dem Spieler
       head.position.set(player.position.x, 1.1, player.position.z - 1.6);
       headTarget.position.set(player.position.x, 0, player.position.z - 30);
@@ -109,13 +132,17 @@ export function createAtmosphere({ scene, renderer, sun, hemi, asphalt, camera, 
       // Blitze + Donner bei Sturm
       if (w.storm && base?.cur) {
         nextFlash -= dt;
-        if (nextFlash <= 0) { nextFlash = 6 + Math.random() * 9; flash = 1; thunderAt = time + .4 + Math.random() * 1.6; }
-        if (thunderAt > 0 && time >= thunderAt) { thunderAt = -1; sound?.thunder?.(); }
+        if (nextFlash <= 0) { nextFlash = 7 + Math.random() * 10; flash = calm ? 0 : 1; thunderAt = time + .5 + Math.random() * 1.8; }
+        if (thunderAt > 0 && time >= thunderAt) { thunderAt = -1; if (!calm) sound?.thunder?.(); }
         if (flash > 0) {
-          flash = Math.max(0, flash - dt * 4.5);
-          const f = flash > .6 || (flash > .25 && flash < .4) ? 1 : 0;
-          hemi.intensity = base.cur.hemiI + f * 2.2;
-          if (base.cur.bg) scene.background = f ? new THREE.Color(0x56607a) : base.cur.bg;
+          // Doppelblitz mit weichem Abklingen statt hartem An/Aus
+          flash = Math.max(0, flash - dt * 2.6);
+          const f = flash > .78 ? (flash - .78) / .22 : flash > .45 && flash < .62 ? .6 : flash < .45 ? flash * .5 : 0;
+          hemi.intensity = base.cur.hemiI + f * 2.6;
+          sun.intensity = base.cur.sunI + f * 1.4;
+          shadeSky(f);
+          if (base.cur.bg) scene.background = f > .05 ? base.cur.bg.clone().lerp(new THREE.Color(0x6a7590), f) : base.cur.bg;
+          if (flash === 0) { hemi.intensity = base.cur.hemiI; sun.intensity = base.cur.sunI; shadeSky(); }
         }
       }
     }
