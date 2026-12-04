@@ -485,6 +485,8 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
   }
 
   let calmK = 1;
+  // ruhiger Modus: statt Festnahme/Unfall wird die Verfolgung einfach beendet
+  function forgive() { endPursuit(false); clearAll(); }
   function setCalm(b) { calmK = b ? .5 : 1; }
   function setStartHeat(h) { heat = Math.max(heat, h); }
   let spotEnabled = true;
@@ -493,5 +495,5 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
   function stop() { active = false; siren.silence(); }
   function onVisibility(hidden) { if (hidden) siren.suspend(); else siren.unlock(); }
 
-  return { setCalm, setStartHeat, setSpotlight, reset, notify, update, allowTrafficSpawn, stop, onVisibility, get stars() { return stars(); }, get cameraFocus() { return camFocus; }, get heat() { return heat; }, _debug: { spawnRoadblock: () => spawnRoadblock(), get cops() { return cops; }, get blocks() { return blocks; }, get bust() { return bust; }, get escape() { return escape; }, heli, spot } };
+  return { forgive, setCalm, setStartHeat, setSpotlight, reset, notify, update, allowTrafficSpawn, stop, onVisibility, get stars() { return stars(); }, get cameraFocus() { return camFocus; }, get heat() { return heat; }, _debug: { spawnRoadblock: () => spawnRoadblock(), get cops() { return cops; }, get blocks() { return blocks; }, get bust() { return bust; }, get escape() { return escape; }, heli, spot } };
 }
