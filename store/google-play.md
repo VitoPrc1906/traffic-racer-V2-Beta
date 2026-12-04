@@ -107,7 +107,7 @@ Sfreccia attraverso cinque mondi – dalla costa italiana a una città al neon f
 ## Grafiken, die die Play Console verlangt
 - App-Symbol 512×512: `store/icon-512.png`
 - Feature-Grafik 1024×500: `store/feature-1024x500.png`
-- Mindestens 2 Handy-Screenshots: am besten direkt vom Handy aufnehmen (Hoch- oder Querformat)
+- Handy-Screenshots (1080 × 1920): Ordner `store/screenshots/android-phone/` – 2 bis 8 hochladen
 
 ## Neue Version bauen (Ubuntu-Terminal)
 ```bash
