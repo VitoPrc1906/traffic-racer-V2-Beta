@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 export default defineConfig({
-  base: '/traffic-racer-V3-Beta-1/',
+  base: '/traffic-racer-V3-Beta-2/',
   server: { host: '0.0.0.0' },
   build: { target: 'es2020' },
   // Versionsstempel (Datum/Uhrzeit des Builds) – im Menü sichtbar, damit klar ist, welche Version läuft
