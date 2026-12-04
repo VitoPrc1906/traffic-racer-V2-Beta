@@ -11,7 +11,7 @@ function ensure() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
   ctx = new AC();
-  master = ctx.createGain(); master.gain.value = muted ? 0 : MASTER;
+  master = ctx.createGain(); master.gain.value = vol();
   // sanfter Limiter gegen Übersteuern bei vielen gleichzeitigen Sounds
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = .004; comp.release.value = .2;
@@ -26,7 +26,10 @@ function ensure() {
 
 export function unlockAudio() { ensure(); if (ctx && ctx.state === 'suspended') ctx.resume(); }
 export function audioOutput() { ensure(); return ctx ? { ctx, destination: master } : null; }
-export function setMuted(m) { muted = !!m; if (master) master.gain.setTargetAtTime(muted ? 0 : MASTER, ctx.currentTime, .03); }
+let calmAudio = false;   // ruhiger Modus: alles leiser, Crash ohne grelle Splitter-Töne
+const vol = () => muted ? 0 : MASTER * (calmAudio ? .6 : 1);
+export function setMuted(m) { muted = !!m; if (master) master.gain.setTargetAtTime(vol(), ctx.currentTime, .03); }
+export function setCalmAudio(b) { calmAudio = !!b; if (master) master.gain.setTargetAtTime(vol(), ctx.currentTime, .05); }
 export function isMuted() { return muted; }
 export function suspendAudio(hidden) { if (!ctx) return; if (hidden) ctx.suspend(); else if (!muted || true) ctx.resume(); }
 
@@ -226,7 +229,7 @@ export const sfx = {
     noise(1.2, .9, { type: 'lowpass', f0: 4000, f1: 200, q: .7, attack: .003 });
     tone('sine', 110, 30, .6, .8, { attack: .003 });
     noise(.25, .5, { type: 'highpass', f0: 3000, f1: 3000, q: .5, delay: .02 });
-    for (let i = 0; i < 7; i++) tone('sine', 2500 + Math.random() * 4000, 2000 + Math.random() * 3000, .12 + Math.random() * .2, .05, { delay: .05 + Math.random() * .5, pan: Math.random() * 2 - 1 });
+    if (!calmAudio) for (let i = 0; i < 7; i++) tone('sine', 2500 + Math.random() * 4000, 2000 + Math.random() * 3000, .12 + Math.random() * .2, .05, { delay: .05 + Math.random() * .5, pan: Math.random() * 2 - 1 });
   },
   busted() {
     noise(.5, .5, { type: 'lowpass', f0: 2500, f1: 200, attack: .003 });   // Reifen/Stopp

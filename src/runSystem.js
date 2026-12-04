@@ -159,6 +159,7 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
     renderHud();
   }
 
+  let timeScale = 1;   // ruhiger Modus: Uhr läuft langsamer (0.75)
   function tick(dt, { velocity, topSpeed, braking, stars, score = 0 }) {
     if (!run || run.over) return null;
     run.time += dt;
@@ -179,7 +180,7 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
     progress('survive', Math.floor(run.time), true);
     if (run.mode === 'pursuit' && run.time >= 90) unlock('pursuit90');
     if (run.mode === 'time') {
-      run.timeLeft -= dt;
+      run.timeLeft -= dt * timeScale;
       if (run.distance >= run.nextCheckpoint) {
         run.checkpoints++;
         const bonus = Math.max(8, CHECKPOINT_BONUS - run.checkpoints);           // Checkpoints werden knapper ...
@@ -191,7 +192,7 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
       if (run.timeLeft <= 0) { run.timeLeft = 0; renderHud(); return { end: { title: 'TIME<br><em>UP.</em>', text: `Zeit abgelaufen · ${run.checkpoints} Checkpoints` } }; }
     }
     if (run.mode === 'nearmiss') {
-      run.timeLeft -= dt;
+      run.timeLeft -= dt * timeScale;
       if (run.timeLeft <= 0) { run.timeLeft = 0; return { end: { title: 'TIME<br><em>UP.</em>', text: `${run.nearMisses} Near Misses · beste Kette ×${run.bestChain}` } }; }
     }
     if (run.mode === 'sprint' && run.distance >= SPRINT_M) {
@@ -278,7 +279,7 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
     const d = dirFor(mode);
     document.querySelectorAll('[data-traffic]').forEach(b => { b.onclick = () => setTraffic(b.dataset.traffic); b.classList.toggle('active', b.dataset.traffic === d); b.disabled = mode === 'daily'; });
     const h = q('trafficHint');
-    if (h) h.textContent = mode === 'daily' ? 'Tages-Challenge: Verkehr fährt immer in deine Richtung' : d === 'oncoming' ? 'Linke Spur: Gegenverkehr kommt dir entgegen · Mitte + rechts fahren mit dir · Punkte ×1,5' : 'Der Verkehr fährt in deine Richtung – überholen!';
+    if (h) h.textContent = mode === 'daily' ? 'Tages-Challenge: Verkehr fährt immer in deine Richtung' : d === 'oncoming' ? 'Alle Autos kommen dir in allen Spuren entgegen · Punkte ×1,5' : 'Der Verkehr fährt in deine Richtung – überholen!';
   }
   function setTraffic(d) { if (d !== 'same' && d !== 'oncoming') return; trafficDir = d; db.set('trafficDir', d); renderTraffic(); }
   function dailyText() {
@@ -299,7 +300,7 @@ export function createRunSystem({ db, award, message, sfx, addScore, carNames = 
   }
 
   return {
-    start, event, tick, finish, setMode, setTraffic, renderModes, renderTrophies, finalScore,
+    start, event, tick, finish, setMode, setTraffic, setTimeScale: s => { timeScale = s; }, renderModes, renderTrophies, finalScore,
     get mode() { return mode; }, get trafficDir() { return run && !run.over ? run.traffic : dirFor(mode); },
     get scoreMult() { return MODES[mode].scoreMult * ((run && !run.over ? run.traffic : dirFor(mode)) === 'oncoming' ? 1.5 : 1); }, get active() { return !!run && !run.over; },
     // Strecken-Punkte (0 bei Near-Miss-Jagd und Sprint)

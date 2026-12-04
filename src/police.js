@@ -262,9 +262,9 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
   // Ereignisse aus dem Spiel (Labels von awardCredits)
   function notify(label) {
     if (!active) return;
-    if (label.startsWith('NEAR MISS')) heat += 5;
-    else if (label.startsWith('AIR PASS')) heat += 6;
-    else if (label.startsWith('OVERTAKE')) heat += 1.2;
+    if (label.startsWith('NEAR MISS')) heat += 5 * calmK;
+    else if (label.startsWith('AIR PASS')) heat += 6 * calmK;
+    else if (label.startsWith('OVERTAKE')) heat += 1.2 * calmK;
   }
 
   // Radar: Cops hinter dem Spieler, die (noch) nicht im Bild sind
@@ -328,8 +328,8 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     const PZ = 5;
 
     // Hitze: Nitro, Zeit
-    if (boostOn) heat += 3.2 * dt;
-    heat += .12 * dt;
+    if (boostOn) heat += 3.2 * dt * calmK;
+    heat += .12 * dt * calmK;   // ruhiger Modus: Fahndung steigt halb so schnell
     let st = stars();
     if (st > 0) pursuitStars = Math.max(pursuitStars, st);
     st = stars();
@@ -484,6 +484,8 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
     return null;
   }
 
+  let calmK = 1;
+  function setCalm(b) { calmK = b ? .5 : 1; }
   function setStartHeat(h) { heat = Math.max(heat, h); }
   let spotEnabled = true;
   function setSpotlight(on) { spotEnabled = !!on; spot.visible = spotEnabled; }
@@ -491,5 +493,5 @@ export function createPoliceSystem({ scene, loadCarModel, message, onReward, isM
   function stop() { active = false; siren.silence(); }
   function onVisibility(hidden) { if (hidden) siren.suspend(); else siren.unlock(); }
 
-  return { setStartHeat, setSpotlight, reset, notify, update, allowTrafficSpawn, stop, onVisibility, get stars() { return stars(); }, get cameraFocus() { return camFocus; }, get heat() { return heat; }, _debug: { spawnRoadblock: () => spawnRoadblock(), get cops() { return cops; }, get blocks() { return blocks; }, get bust() { return bust; }, get escape() { return escape; }, heli, spot } };
+  return { setCalm, setStartHeat, setSpotlight, reset, notify, update, allowTrafficSpawn, stop, onVisibility, get stars() { return stars(); }, get cameraFocus() { return camFocus; }, get heat() { return heat; }, _debug: { spawnRoadblock: () => spawnRoadblock(), get cops() { return cops; }, get blocks() { return blocks; }, get bust() { return bust; }, get escape() { return escape; }, heli, spot } };
 }
