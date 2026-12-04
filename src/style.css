@@ -552,3 +552,8 @@ body.ctl-tilt .controls{justify-content:space-between!important}
 .sr-drive.hidden{display:none}
 .showroom.driving .sr-drive{opacity:.4;pointer-events:none}
 @media (max-height:520px){.sr-drive{padding:8px!important;font-size:11px!important;margin-top:5px}}
+/* RUHIGER MODUS: keine flackernden/blinkenden Effekte */
+#calmToggle.on{border-color:#2fd17a;color:#8ff0b8}
+body.calm #policeFlash.on{animation:none;opacity:.35}
+body.calm #copRadar i.near{animation:none}
+body.calm .wanted.pulse,body.calm #runTimer.low{animation:none!important}
